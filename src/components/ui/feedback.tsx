@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle, Info, X } from 'lucide-react';
 import { ThemeClass } from '../../theme';
@@ -67,7 +68,9 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   const t = useT();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
-  const toastRegionRef = useRef<HTMLDivElement>(null);
+  // Where the toast region renders. Inside the topmost open modal dialog
+  // while one is open — so it is not inert — and document.body otherwise.
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   const dismiss = useCallback((id: number) => {
     setToasts((current) => current.filter((t) => t.id !== id));
@@ -93,47 +96,47 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     pending?.resolve(ok);
     setPending(null);
   };
-  // Keep the toast region in the browser's top layer, above any <dialog>
-  // opened with showModal() (#251). showModal() pushes the dialog onto the
-  // top layer; we re-show the popover on every dialog open so the toasts
-  // render above the dialog and its backdrop.
+
+  // Follow the stack of open modal dialogs (showModal()), topmost last.
+  // The toast region is portaled into the last one so it sits inside a
+  // non-inert subtree; when no dialog is open it renders in document.body.
   useEffect(() => {
-    const el = toastRegionRef.current;
-    if (!el) return;
+    if (typeof document === 'undefined') return;
 
-    const show = () => {
-      try {
-        if (!el.matches(':popover-open')) el.showPopover();
-      } catch {
-        /* popover unsupported: fall back to the z-[200] stacking */
-      }
+    // Stack of open modal dialogs, in opening order. showModal() pushes,
+    // close() pops. `:modal` matches only showModal()-opened dialogs, so
+    // plain show() dialogs are ignored.
+    const stack: HTMLDialogElement[] = Array.from(
+      document.querySelectorAll<HTMLDialogElement>('dialog[open]')
+    ).filter((d) => d.matches(':modal'));
+
+    const apply = () => {
+      setPortalTarget(stack.length > 0 ? stack[stack.length - 1] : null);
     };
 
-    const restack = () => {
-      try {
-        if (el.matches(':popover-open')) el.hidePopover();
-        el.showPopover();
-      } catch {
-        /* no-op on browsers without the Popover API */
-      }
-    };
-
-    show();
+    apply();
 
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (
           record.type === 'attributes' &&
           record.attributeName === 'open' &&
-          record.target instanceof HTMLDialogElement &&
-          record.target.open
+          record.target instanceof HTMLDialogElement
         ) {
-          restack();
+          const d = record.target;
+          const i = stack.indexOf(d);
+          if (d.open && d.matches(':modal')) {
+            if (i === -1) stack.push(d);
+          } else if (i !== -1) {
+            stack.splice(i, 1);
+          }
         }
       }
+      apply();
     });
 
     observer.observe(document.body, {
+      childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['open'],
@@ -142,6 +145,34 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     return () => observer.disconnect();
   }, []);
 
+  const toastRegion = (
+    <div
+      className="pointer-events-none fixed bottom-4 right-4 z-[200] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
+      aria-live="polite"
+    >
+      {toasts.map(({ id, message, tone }) => {
+        const { box, icon: Icon } = TOAST_STYLE[tone];
+        return (
+          <div
+            key={id}
+            role={tone === 'error' ? 'alert' : 'status'}
+            className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg animate-fade-in ${box}`}
+          >
+            <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span className="flex-1">{message}</span>
+            <button
+              type="button"
+              onClick={() => dismiss(id)}
+              aria-label={t('common.dismissNotification')}
+              className="-m-1 rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <ToastContext.Provider value={toast}>
@@ -165,38 +196,8 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </>
             }
           />
-          <div
-            ref={toastRegionRef}
-            popover="manual"
-            className="
-              pointer-events-none fixed bottom-4 right-4 top-auto left-auto
-              z-[200] m-0 border-0 p-0 bg-transparent overflow-visible
-              flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2
-            "
-            aria-live="polite"
-          >
-            {toasts.map(({ id, message, tone }) => {
-              const { box, icon: Icon } = TOAST_STYLE[tone];
-              return (
-                <div
-                  key={id}
-                  role={tone === 'error' ? 'alert' : 'status'}
-                  className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg animate-fade-in ${box}`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{message}</span>
-                  <button
-                    type="button"
-                    onClick={() => dismiss(id)}
-                    aria-label={t('common.dismissNotification')}
-                    className="-m-1 rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          {typeof document !== 'undefined' &&
+            createPortal(toastRegion, portalTarget ?? document.body)}
         </ThemeClass>
       </ConfirmContext.Provider>
     </ToastContext.Provider>
