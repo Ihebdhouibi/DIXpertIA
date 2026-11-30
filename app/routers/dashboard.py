@@ -63,7 +63,11 @@ def _invoice_figures(db: Session, month: Optional[str]) -> InvoiceFigures:
         start = date(int(month[:4]), int(month[5:]), 1)
         end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
         query = query.filter(Invoice.date_emission >= start, Invoice.date_emission < end)
-    rows = query.subquery()
+    # The amounts are the amount due, stamp duty included, as in the invoice
+    # list: what clients owe us and what we owe suppliers (#255). Not the
+    # accounting totals, which stay on montant_ttc: the stamp duty is not
+    # turnover. Do not "fix" one into the other.
+    rows = query.add_columns(Invoice.amount_due.label("amount_due")).subquery()
 
     # The commercial status as shown: a sent invoice past its due date is
     # overdue (#117). The same "today" as Invoice.displayed_status(), so the
@@ -79,7 +83,7 @@ def _invoice_figures(db: Session, month: Optional[str]) -> InvoiceFigures:
     # parameter there, and PostgreSQL would not see the two as the same.
     first, second = literal_column("1"), literal_column("2")
     # Amounts are summed per currency (#195): dollars added to dinars mean nothing.
-    by_status = _per_currency(db.query(shown, rows.c.devise, func.count(), func.sum(rows.c.montant_ttc))
+    by_status = _per_currency(db.query(shown, rows.c.devise, func.count(), func.sum(rows.c.amount_due))
                               .group_by(first, second).all())
     processing = cast(rows.c.processing_status, Text)
     by_processing = dict(db.query(processing, func.count()).group_by(first).all())
@@ -87,7 +91,7 @@ def _invoice_figures(db: Session, month: Optional[str]) -> InvoiceFigures:
     by_direction = {
         name: DirectionTotal(count=count, amount=amounts.get("TND", 0.0), amounts=_amounts(amounts))
         for name, (count, amounts) in _per_currency(
-            db.query(direction, rows.c.devise, func.count(), func.sum(rows.c.montant_ttc))
+            db.query(direction, rows.c.devise, func.count(), func.sum(rows.c.amount_due))
             .group_by(first, second).all()).items()
     }
     none = DirectionTotal(count=0, amount=0.0)

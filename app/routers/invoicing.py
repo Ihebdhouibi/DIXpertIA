@@ -69,7 +69,7 @@ MAX_PAGE_SIZE = 200
 # taken from the query string, so the client cannot sort on arbitrary columns.
 InvoiceSort = Literal["date", "-date", "amount", "-amount"]
 # The amount the list shows: what the client pays, stamp duty included (#189).
-_AMOUNT_DUE = Invoice.montant_ttc + Invoice.droit_timbre
+_AMOUNT_DUE = Invoice.amount_due
 SORT_COLUMNS = {
     "date": (Invoice.date_emission, False),
     "-date": (Invoice.date_emission, True),
