@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle, Info, X } from 'lucide-react';
 import { ThemeClass } from '../../theme';
 import Button from './Button';
@@ -67,6 +68,9 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   const t = useT();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
+  // Where the toast region renders. Inside the topmost open modal dialog
+  // while one is open — so it is not inert — and document.body otherwise.
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   const dismiss = useCallback((id: number) => {
     setToasts((current) => current.filter((t) => t.id !== id));
@@ -93,6 +97,90 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     setPending(null);
   };
 
+  // Follow the stack of open modal dialogs (showModal()), topmost last.
+  // The toast region is portaled into the last one so it sits inside a
+  // non-inert subtree; when no dialog is open it renders in document.body.
+    useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    let stack: HTMLDialogElement[] = Array.from(
+      document.querySelectorAll<HTMLDialogElement>('dialog[open]')
+    ).filter((d) => d.matches(':modal'));
+
+    const apply = () => {
+      setPortalTarget(stack.length > 0 ? stack[stack.length - 1] : null);
+    };
+
+    apply();
+
+    const observer = new MutationObserver((records) => {
+      let changed = false;
+      for (const record of records) {
+        if (
+          record.type === 'attributes' &&
+          record.attributeName === 'open' &&
+          record.target instanceof HTMLDialogElement
+        ) {
+          const d = record.target;
+          const i = stack.indexOf(d);
+          if (d.open && d.matches(':modal')) {
+            if (i === -1) stack.push(d);
+          } else if (i !== -1) {
+            stack.splice(i, 1);
+          }
+          changed = true;
+        }
+      }
+
+      // Drop any dialogs that React removed from the DOM without calling close()
+      const before = stack.length;
+      stack = stack.filter((d) => d.isConnected);
+      if (stack.length !== before) {
+        changed = true;
+      }
+
+      if (changed) apply();
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open'],
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
+  const toastRegion = (
+    <div
+      className="pointer-events-none fixed bottom-4 right-4 z-[200] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
+      aria-live="polite"
+    >
+      {toasts.map(({ id, message, tone }) => {
+        const { box, icon: Icon } = TOAST_STYLE[tone];
+        return (
+          <div
+            key={id}
+            role={tone === 'error' ? 'alert' : 'status'}
+            className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg animate-fade-in ${box}`}
+          >
+            <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <span className="flex-1">{message}</span>
+            <button
+              type="button"
+              onClick={() => dismiss(id)}
+              aria-label={t('common.dismissNotification')}
+              className="-m-1 rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <ToastContext.Provider value={toast}>
       <ConfirmContext.Provider value={confirm}>
@@ -115,32 +203,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </>
             }
           />
-          <div
-            className="pointer-events-none fixed bottom-4 right-4 z-[200] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2"
-            aria-live="polite"
-          >
-            {toasts.map(({ id, message, tone }) => {
-              const { box, icon: Icon } = TOAST_STYLE[tone];
-              return (
-                <div
-                  key={id}
-                  role={tone === 'error' ? 'alert' : 'status'}
-                  className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-lg animate-fade-in ${box}`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{message}</span>
-                  <button
-                    type="button"
-                    onClick={() => dismiss(id)}
-                    aria-label={t('common.dismissNotification')}
-                    className="-m-1 rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <ThemeClass>{toastRegion}</ThemeClass>,
+              portalTarget ?? document.body
+            )}
         </ThemeClass>
       </ConfirmContext.Provider>
     </ToastContext.Provider>
