@@ -1,5 +1,5 @@
-import { createPortal } from 'react-dom';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle, Info, X } from 'lucide-react';
 import { ThemeClass } from '../../theme';
 import Button from './Button';
@@ -100,13 +100,10 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
   // Follow the stack of open modal dialogs (showModal()), topmost last.
   // The toast region is portaled into the last one so it sits inside a
   // non-inert subtree; when no dialog is open it renders in document.body.
-  useEffect(() => {
+    useEffect(() => {
     if (typeof document === 'undefined') return;
 
-    // Stack of open modal dialogs, in opening order. showModal() pushes,
-    // close() pops. `:modal` matches only showModal()-opened dialogs, so
-    // plain show() dialogs are ignored.
-    const stack: HTMLDialogElement[] = Array.from(
+    let stack: HTMLDialogElement[] = Array.from(
       document.querySelectorAll<HTMLDialogElement>('dialog[open]')
     ).filter((d) => d.matches(':modal'));
 
@@ -117,6 +114,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     apply();
 
     const observer = new MutationObserver((records) => {
+      let changed = false;
       for (const record of records) {
         if (
           record.type === 'attributes' &&
@@ -130,9 +128,18 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
           } else if (i !== -1) {
             stack.splice(i, 1);
           }
+          changed = true;
         }
       }
-      apply();
+
+      // Drop any dialogs that React removed from the DOM without calling close()
+      const before = stack.length;
+      stack = stack.filter((d) => d.isConnected);
+      if (stack.length !== before) {
+        changed = true;
+      }
+
+      if (changed) apply();
     });
 
     observer.observe(document.body, {
@@ -197,7 +204,10 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
             }
           />
           {typeof document !== 'undefined' &&
-            createPortal(toastRegion, portalTarget ?? document.body)}
+            createPortal(
+              <ThemeClass>{toastRegion}</ThemeClass>,
+              portalTarget ?? document.body
+            )}
         </ThemeClass>
       </ConfirmContext.Provider>
     </ToastContext.Provider>
