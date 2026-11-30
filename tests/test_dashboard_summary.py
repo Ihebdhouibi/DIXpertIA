@@ -6,6 +6,9 @@ These tests pin the replacement: exact past the old cap, a count and its amount
 taken from the same rows, Overdue derived as in the list (#117), each block
 present only for the roles that see it, and the month filter.
 
+The amounts are the amount due, stamp duty included, as in the invoice list
+(#255); the accounting totals stay without it.
+
 Supplier bills make the invoices: they carry their own dates and need no
 approval round, so a few hundred cost one request each.
 """
@@ -15,7 +18,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import text
 
-from invoice_flow import draft
+from invoice_flow import draft, sent
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -120,8 +123,9 @@ def test_client_and_supplier_totals_are_kept_apart(client, admin, bill):
         assert draft(client, admin, customer, amount).status_code == 200
     bill(ttc=119)
     invoices = summary(client, admin)["invoices"]
-    tnd = [{"currency": "TND", "amount": pytest.approx(1785)}]
-    assert invoices["clients"] == {"count": 2, "amount": pytest.approx(1785), "amounts": tnd}, "1500 HT at 19% VAT"
+    # 1500 HT at 19% VAT, plus 1 TND of stamp duty on each invoice (#255).
+    tnd = [{"currency": "TND", "amount": pytest.approx(1787)}]
+    assert invoices["clients"] == {"count": 2, "amount": pytest.approx(1787), "amounts": tnd}
     assert invoices["suppliers"] == {"count": 1, "amount": pytest.approx(119),
                                      "amounts": [{"currency": "TND", "amount": pytest.approx(119)}]}
     assert invoices["count"] == 3
@@ -185,3 +189,49 @@ def test_an_employee_counts_only_their_own_pending_leave(client, identities, pen
 
 def test_signed_out_is_refused(client):
     assert client.get(URL).status_code in (401, 403)
+
+
+# --- The stamp duty (#255) ------------------------------------------------------------
+
+DOMESTIC = {"nom": "Acme Tunisie", "adresse": "1 rue de Tunis", "entreprise": True,
+            "identifiant_fiscal": "1234567A/A/M/000"}
+ABROAD = {"nom": "Example Retail Ltd", "adresse": "10 Market Street\nLondon", "locale": "en",
+          "export": True, "devise": "USD", "entreprise": True}
+
+
+def customer(client, admin, **body):
+    response = client.post("/api/clients", headers=admin, json=body)
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def test_a_domestic_invoice_counts_its_amount_due(client, admin):
+    """1190 TTC plus 1 TND of stamp duty: 1191, as in the invoice list."""
+    created = draft(client, admin, customer(client, admin, **DOMESTIC))
+    assert created.status_code == 200, created.text
+    assert created.json()["amountDue"] == pytest.approx(1191)
+    invoices = summary(client, admin)["invoices"]
+    assert by_status(invoices)["Draft"]["amount"] == pytest.approx(1191)
+    assert invoices["clients"]["amount"] == pytest.approx(1191)
+
+
+def test_an_export_invoice_is_unchanged(client, admin):
+    """No stamp duty abroad: the amount due is the total."""
+    response = client.post("/api/invoices", headers=admin, json={
+        "client_id": customer(client, admin, **ABROAD), "date_echeance": "2027-12-31",
+        "items": [{"designation": "Consulting", "quantite": 1, "prix_unitaire": 1000, "taux_tva": 0}]})
+    assert response.status_code == 200, response.text
+    assert response.json()["stampDuty"] == 0
+    invoices = summary(client, admin)["invoices"]
+    assert invoices["clients"]["amounts"] == [{"currency": "USD", "amount": pytest.approx(1000)}]
+    assert by_status(invoices)["Draft"]["amounts"] == [{"currency": "USD", "amount": pytest.approx(1000)}]
+
+
+def test_the_accounting_totals_leave_the_stamp_duty_out(client, identities, admin, accountant):
+    """The stamp duty is not turnover: the month's books keep montant_ttc."""
+    sent(client, identities, customer(client, admin, **DOMESTIC))
+    month = TODAY.strftime("%Y-%m")
+    period = client.get(f"/api/periods/{month}", headers=accountant)
+    assert period.status_code == 200, period.text
+    assert float(period.json()["total_ttc_outgoing"]) == pytest.approx(1190)
+    assert summary(client, admin, month=month)["invoices"]["clients"]["amount"] == pytest.approx(1191)
