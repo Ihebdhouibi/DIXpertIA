@@ -83,12 +83,22 @@ def main() -> int:
     for n, items in enumerate(lines):
         body = {"client_id": clients[n % 2], "date_echeance": due, "items": items}
         drafts.append(api.call("POST", "/api/invoices", admin, body)["id"])
-    # One left as a draft, one in review, one approved, one approved and sent.
-    for invoice in drafts[1:]:
-        api.call("POST", f"/api/invoices/{invoice}/submit", admin)
-    for invoice in drafts[2:]:
-        api.call("POST", f"/api/invoices/{invoice}/approve", accountant)
+
+    # Now simulate the new verification flow (#265):
+    # drafts[0]: left as a draft (no action)
+    # drafts[1]: validated (number allocated)
+    # drafts[2]: validated and sent
+    # drafts[3]: validated, sent, and flagged by the accountant
+
+    api.call("POST", f"/api/invoices/{drafts[1]}/validate", admin)
+
+    api.call("POST", f"/api/invoices/{drafts[2]}/validate", admin)
+    api.call("POST", f"/api/invoices/{drafts[2]}/send", admin)
+
+    api.call("POST", f"/api/invoices/{drafts[3]}/validate", admin)
     api.call("POST", f"/api/invoices/{drafts[3]}/send", admin)
+    api.call("POST", f"/api/invoices/{drafts[3]}/flag", accountant,
+             {"comment": "Wrong amount on line 1, please correct and re-issue."})
 
     supplier = api.call("POST", "/api/suppliers", admin, {"nom": "Tunisie Télécom Entreprises"})["id"]
     for n, (days_ago, due_in, ttc) in enumerate([(40, -5, 1190.0), (10, 20, 357.0)], start=1):
@@ -108,7 +118,10 @@ def main() -> int:
             "startDate": first.isoformat(), "endDate": (first + timedelta(days=length - 1)).isoformat(),
             "type": "Annual Leave", "reason": reason})
 
-    print(f"Seeded {len(clients)} clients, {len(drafts)} invoices, 2 supplier bills, 3 leave requests.")
+    print(
+        f"Seeded {len(clients)} clients, {len(drafts)} invoices "
+        "(1 draft, 1 validated, 1 sent, 1 flagged), 2 supplier bills, 3 leave requests."
+    )
     return 0
 
 
