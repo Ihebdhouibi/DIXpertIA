@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from invoice_flow import draft, numbered, sent, submit
+from invoice_flow import draft, sent, numbered, submit
 
 pytestmark = pytest.mark.identity("admin")
 

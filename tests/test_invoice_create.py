@@ -54,7 +54,7 @@ def test_the_same_key_creates_one_invoice(client, admin, a_client, database):
     """A double click or a retry must not take a second legal number."""
     first = create(client, admin, a_client, key="form-opening-1")
     again = create(client, admin, a_client, key="form-opening-1")
-    assert first.status_code == again.status_code == 200
+    assert first.status_code == again.status_code == 201
     assert again.json()["id"] == first.json()["id"]
     assert count_invoices(database) == 1
 
@@ -109,7 +109,7 @@ def test_correcting_a_draft_changes_its_detail_and_unit(client, admin, a_client)
         "date_echeance": "2027-12-31",
         "items": [{**LINES[0], "detail": "Architecture review", "unite": "flat fee"}],
     })
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     assert [(i["detail"], i["unit"]) for i in response.json()["items"]] == [("Architecture review", "flat fee")]
 
 
@@ -122,7 +122,7 @@ def test_a_detail_or_unit_too_long_is_refused_by_name(client, admin, a_client, f
 
 @pytest.mark.parametrize("field,size", [("detail", 1000), ("unite", 30)])
 def test_a_detail_or_unit_at_the_limit_is_accepted(client, admin, a_client, field, size):
-    assert create(client, admin, a_client, items=[{**LINES[0], field: "x" * size}]).status_code == 200
+    assert create(client, admin, a_client, items=[{**LINES[0], field: "x" * size}]).status_code == 201
 
 
 def test_the_database_caps_the_detail_too(database, client, admin, a_client):

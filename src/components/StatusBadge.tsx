@@ -88,13 +88,22 @@ export function ProcessingBadge({ status, className = '' }: { status: Processing
 
 // Verification before sending (#118), the third axis. A draft is shown by
 // where it stands in review: "To verify" is the accountant's queue.
-export type ReviewStatus = 'Not submitted' | 'Submitted' | 'Approved' | 'Rejected';
-
+export type ReviewStatus =
+  | 'Not submitted'
+  | 'Submitted'
+  | 'Approved'
+  | 'Rejected'
+  | 'Flagged'
+  | 'Handled'
+  | 'None';
 const REVIEW_TONES: Record<ReviewStatus, { tone: StatusTone; label: MessageKey }> = {
   'Not submitted': { tone: 'neutral', label: 'common.status.Draft' },
   Submitted: { tone: 'info', label: 'common.status.To verify' },
   Approved: { tone: 'success', label: 'common.status.Approved' },
   Rejected: { tone: 'danger', label: 'invoices.review.rejected' },
+  None: { tone: 'success', label: 'invoices.review.none' },
+  Flagged: { tone: 'danger', label: 'invoices.review.flagged' },
+  Handled: { tone: 'neutral', label: 'invoices.review.handled' },
 };
 
 export function ReviewBadge({ status, className = '' }: { status: ReviewStatus; className?: string }) {

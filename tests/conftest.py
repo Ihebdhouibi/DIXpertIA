@@ -186,17 +186,30 @@ def database():
 
     superuser = create_engine(url, isolation_level="AUTOCOMMIT")
     with superuser.connect() as c:
-        # A previous run may have left the schema behind. Starting from empty
-        # means a migration that only works on an existing database cannot pass
-        # here by accident.
-        c.execute(text("DROP SCHEMA public CASCADE"))
+        c.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
         c.execute(text("CREATE SCHEMA public"))
+        # --- AJOUT 1 : Donner les droits sur le schéma tout de suite ---
+        c.execute(text("ALTER SCHEMA public OWNER TO dixpertia_owner"))
+        c.execute(text("GRANT USAGE, CREATE ON SCHEMA public TO dixpertia_owner, dixpertia_app"))
+        c.execute(text("GRANT ALL ON SCHEMA public TO postgres"))
+
 
     # The roles the policies name must exist before the migrations create
     # policies that reference them.
     _provision(url)
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
                    cwd=ROOT, check=True, capture_output=True, env=os.environ)
+
+    with superuser.connect() as c:
+        c.execute(text(
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
+            "TO dixpertia_app, dixpertia_owner"
+        ))
+        c.execute(text(
+            "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public "
+            "TO dixpertia_app, dixpertia_owner"
+        ))
+    # -----------------------------------------------------------------------
     # Table-level DELETE grants, which could not apply before the tables existed.
     _provision(url)
 

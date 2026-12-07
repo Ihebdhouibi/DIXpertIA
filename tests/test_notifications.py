@@ -7,7 +7,7 @@ query and, underneath, by row-level security.
 
 import pytest
 from sqlalchemy import text
-
+from invoice_flow import draft, numbered, submit
 pytestmark = pytest.mark.identity("admin")
 
 
@@ -130,7 +130,7 @@ def _mine(client, identity):
 
 
 def test_submitting_tells_the_accountant_and_not_the_admin(client, identities):
-    from invoice_flow import draft, submit
+    from invoice_flow import draft
 
     admin = identities["admin"]
     invoice = draft(client, admin["headers"], _client(client, admin["headers"])).json()
@@ -144,7 +144,6 @@ def test_submitting_tells_the_accountant_and_not_the_admin(client, identities):
 
 
 def test_approving_tells_the_creator_with_the_legal_number(client, identities):
-    from invoice_flow import numbered
 
     approved = numbered(client, identities, _client(client, identities["admin"]["headers"]))
     [n] = _mine(client, identities["admin"])
@@ -152,7 +151,7 @@ def test_approving_tells_the_creator_with_the_legal_number(client, identities):
 
 
 def test_rejecting_tells_the_creator_why(client, identities):
-    from invoice_flow import draft, submit
+    from invoice_flow import draft
 
     admin = identities["admin"]
     invoice = draft(client, admin["headers"], _client(client, admin["headers"])).json()
@@ -167,7 +166,6 @@ def test_rejecting_tells_the_creator_why(client, identities):
 
 def test_a_refused_transition_notifies_nobody(client, identities):
     """Approving a draft that was never submitted is a 409, and tells no one."""
-    from invoice_flow import draft
 
     admin = identities["admin"]
     invoice = draft(client, admin["headers"], _client(client, admin["headers"])).json()

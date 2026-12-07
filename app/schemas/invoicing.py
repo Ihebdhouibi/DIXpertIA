@@ -226,6 +226,10 @@ class InvoiceCancellation(BaseModel):
         return value
 
 
+class InvoiceFlagRequest(BaseModel):
+    """Payload to flag an issued invoice (#265)."""
+    comment: str = Field(..., min_length=1, description="Reason for flagging, mandatory.")
+
 class InvoiceRejection(BaseModel):
     """The accountant's reason for sending an invoice back (#118). Mandatory:
     it is what the admin corrects from; mirrors ck_invoice_reviews_rejection_has_comment."""

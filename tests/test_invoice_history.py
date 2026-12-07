@@ -10,8 +10,7 @@ import os
 import pytest
 from sqlalchemy import create_engine, text
 
-from invoice_flow import approve, draft, submit
-
+from invoice_flow import approve, draft, sent, submit
 pytestmark = pytest.mark.identity("admin")
 
 
@@ -66,7 +65,6 @@ def test_paid_and_cancelled_read_in_words(client, admin, accountant, identities,
     """The commercial steps of #126 join the history."""
     from datetime import date
 
-    from invoice_flow import sent
 
     paid = sent(client, identities, a_client)
     client.post(f"/api/invoices/{paid['id']}/pay", headers=accountant, json={"paid_on": date.today().isoformat()})

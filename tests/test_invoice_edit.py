@@ -11,7 +11,8 @@ from datetime import date
 import pytest
 from sqlalchemy import text
 
-from invoice_flow import sent, submit
+from invoice_flow import sent
+from tests.invoice_flow import submit
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -32,15 +33,6 @@ def a_client(client, admin):
         "nom": "Acme Corporation", "email": "a@acme.tn",
         "telephone": "+216 70 000 000", "adresse": "1 rue de Tunis",
     }).json()["id"]
-
-
-@pytest.fixture
-def draft(client, admin, a_client):
-    return client.post("/api/invoices", headers=admin, json={
-        "client_id": a_client, "date_echeance": "2027-12-31",
-        "items": [{"designation": "Consulting", "quantite": 1,
-                   "prix_unitaire": 1000, "taux_tva": 19}],
-    }).json()
 
 
 @pytest.fixture

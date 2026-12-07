@@ -1,63 +1,50 @@
-"""Helpers that walk an invoice through the verification flow (#118).
+"""Helpers for the invoice workflow tests (#265)."""
+from datetime import date, timedelta
+from io import BytesIO
+from pypdf import PdfReader
 
-Since #118 a new outgoing invoice is a draft without a legal number: it gets
-one when the accountant approves it, and the books can take it once it is sent.
-Tests that need a numbered or a sent invoice go through the real endpoints,
-so they exercise the same path as the app.
-"""
+def _get_headers(auth):
+    if isinstance(auth, dict) and "admin" in auth:
+        return auth["admin"]["headers"]
+    return auth
 
-
-DUE = "2027-12-31"
-
-
-def draft(client, admin, client_id, amount=1000, due=DUE):
-    """Create a draft as the admin. Returns the response."""
-    return client.post("/api/invoices", headers=admin, json={
-        "client_id": client_id, "date_echeance": due,
-        "items": [{"designation": "Consulting", "quantite": 1,
-                   "prix_unitaire": amount, "taux_tva": 19}],
+def draft(client, identities, client_id, amount=1000):
+    admin = _get_headers(identities)
+    res = client.post("/api/invoices", headers=admin, json={
+        "client_id": client_id,
+        "date_echeance": (date.today() + timedelta(days=30)).isoformat(),
+        "items": [{"designation": "Test", "quantite": 1, "prix_unitaire": amount, "taux_tva": 19}]
     })
+    assert res.status_code == 201, res.text
+    return res
 
-
-def submit(client, identities, invoice_id):
-    return client.post(f"/api/invoices/{invoice_id}/submit", headers=identities["admin"]["headers"])
-
-
-def approve(client, identities, invoice_id):
-    """Submit as the admin, approve as the accountant. Returns the approved invoice."""
-    submitted = submit(client, identities, invoice_id)
-    assert submitted.status_code == 200, submitted.text
-    approved = client.post(f"/api/invoices/{invoice_id}/approve",
-                           headers=identities["accountant"]["headers"])
-    assert approved.status_code == 200, approved.text
-    return approved.json()
-
+def validate(client, identities, invoice_id):
+    admin = _get_headers(identities)
+    res = client.post(f"/api/invoices/{invoice_id}/validate", headers=admin)
+    assert res.status_code == 200, res.text
+    return res
 
 def numbered(client, identities, client_id, amount=1000):
-    """A draft created, submitted and approved: it has its legal number."""
-    created = draft(client, identities["admin"]["headers"], client_id, amount)
-    assert created.status_code == 200, created.text
-    return approve(client, identities, created.json()["id"])
-
+    created = draft(client, identities, client_id, amount)
+    return validate(client, identities, created.json()["id"])
 
 def sent(client, identities, client_id, amount=1000):
-    """An approved invoice marked as sent: the books can take it."""
     invoice = numbered(client, identities, client_id, amount)
-    response = client.post(f"/api/invoices/{invoice['id']}/send", headers=identities["admin"]["headers"])
-    assert response.status_code == 200, response.text
-    return response.json()
+    admin = _get_headers(identities)
+    res = client.post(f"/api/invoices/{invoice.json()['id']}/send", headers=admin)
+    assert res.status_code == 200, res.text
+    return res
 
+# --- Compatibility aliases for old tests ---
+def submit(client, identities, invoice_id):
+    return validate(client, identities, invoice_id)
 
+def approve(client, identities, invoice_id):
+    return validate(client, identities, invoice_id)
+
+# --- PDF Helper ---
 def pdf_text(pdf: bytes) -> bytes:
-    """The text of a PDF, as UTF-8 bytes, to search it.
-
-    Extracted through the fonts' Unicode maps (pypdf), not read from the raw
-    content streams: since #81 the fonts are embedded TrueType subsets, whose
-    codes are not the characters they draw.
-    """
-    from io import BytesIO
-
-    from pypdf import PdfReader
-
-    pages = PdfReader(BytesIO(pdf)).pages
-    return "\n".join(page.extract_text() or "" for page in pages).encode("utf-8")
+    """Extracts the raw text from a PDF byte stream for assertions."""
+    reader = PdfReader(BytesIO(pdf))
+    text = "\n".join(page.extract_text() for page in reader.pages).strip()
+    return text.encode("utf-8")

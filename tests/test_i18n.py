@@ -14,7 +14,6 @@ from sqlalchemy import text
 
 from account_flow import bearer, link_token, make_account, sign_in
 from invoice_flow import draft, pdf_text, sent, submit
-
 pytestmark = pytest.mark.identity("admin")
 
 DOMAIN = "i18n-test.tn"

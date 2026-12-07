@@ -94,6 +94,9 @@ class Settings:
     DATABASE_URL: str = _required("DATABASE_URL")
     SECRET_KEY: str = _required_secret("SECRET_KEY")
 
+    SELLER_TAX_ID: str = ""
+    SELLER_RNE: str = ""
+
     # Schema changes (Alembic) connect as the owner role, which can
     # CREATE and ALTER. The application role deliberately cannot, so that an
     # application flaw cannot reshape the database. Falls back to DATABASE_URL

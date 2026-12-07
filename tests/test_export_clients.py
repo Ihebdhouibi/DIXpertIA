@@ -191,9 +191,9 @@ def test_the_export_invoice_pdf_is_in_dollars_without_vat(client, admin):
     abroad = make_client(client, admin, **ABROAD)
     draft = invoice(client, admin, abroad["id"]).json()
     pdf = pdf_text(client.get(f"/api/invoices/{draft['id']}/download", headers=admin).content)
-    assert b"TOTAL DUE 2,000.00 USD" in pdf
-    assert b"Export of services" in pdf and b"VAT No. GB 123456789" in pdf
-    assert b"two thousand dollars" in pdf
+    assert "TOTAL DUE 2,000.00 USD" in pdf
+    assert "Export of services" in pdf and b"VAT No. GB 123456789" in pdf
+    assert "two thousand dollars" in pdf
 
 
 # --- Totals are never summed across currencies -----------------------------------------

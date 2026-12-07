@@ -174,6 +174,10 @@ export default defineMessages('common', {
     fr: { one: 'notification', other: 'notifications' },
     en: { one: 'notification', other: 'notifications' },
   },
+    'common.notification.invoice_flagged': {
+    fr: 'Facture {ref} signalée : {comment}',
+    en: 'Invoice {ref} flagged: {comment}',
+  },
 
   // The settings screen.
   'common.settings.title': { fr: 'Paramètres', en: 'Settings' },

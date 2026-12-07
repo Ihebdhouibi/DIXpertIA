@@ -84,6 +84,9 @@ class InvoiceReviewStatus(str, enum.Enum):
 
     Supplier bills are recorded as received and are never reviewed.
     """
+    NONE = "none"
+    FLAGGED = "flagged"
+    HANDLED = "handled"
 
     NOT_SUBMITTED = "not_submitted"
     SUBMITTED = "submitted"
@@ -97,6 +100,7 @@ class InvoiceReviewAction(str, enum.Enum):
     SUBMITTED = "submitted"
     APPROVED = "approved"
     REJECTED = "rejected"
+    FLAGGED = "flagged"
 
 
 class InvoiceDirection(str, enum.Enum):

@@ -92,18 +92,66 @@ export default defineMessages('invoices', {
   'invoices.downloadFailed': { fr: 'Échec du téléchargement : {error}', en: 'Download failed: {error}' },
   'invoices.networkError': { fr: 'erreur réseau', en: 'network error' },
   'invoices.download': { fr: 'Télécharger', en: 'Download' },
+    // ---#265: admin validation + post-issue review ----
+
+  'invoices.validate': { fr: 'Valider et numéroter', en: 'Validate and number' },
+  'invoices.send': { fr: 'Envoyer', en: 'Send' },
+  'invoices.validateMessage': {
+    fr: 'Cette action attribue le numéro légal et fige la facture. Vous pourrez ensuite l\'envoyer au client.',
+    en: 'This assigns the legal number and freezes the invoice. You can then send it to the client.',
+  },
+
+  'invoices.done.validated': {
+    fr: 'Facture {ref} validée et numérotée.',
+    en: 'Invoice {ref} validated and numbered.',
+  },
+  'invoices.done.sent': {
+    fr: 'Facture {ref} marquée comme envoyée.',
+    en: 'Invoice {ref} marked as sent.',
+  },
+
+  // Flag
+  'invoices.flag.action': { fr: 'Signaler', en: 'Flag' },
+  'invoices.flag.title': { fr: 'Signaler la facture {ref}', en: 'Flag invoice {ref}' },
+  'invoices.flag.description': {
+    fr: "Expliquez à l'administrateur ce qui doit être corrigé. Il annulera la facture et en émettra une nouvelle.",
+    en: 'Explain to the admin what needs fixing. They will cancel the invoice and issue a corrected one.',
+  },
+  'invoices.flag.field': { fr: 'Motif du signalement (obligatoire)', en: 'Reason (mandatory)' },
+  'invoices.flag.placeholder': {
+    fr: 'Ex. : Le montant de la ligne 1 est incorrect…',
+    en: 'E.g. Line 1 amount is incorrect...',
+  },
+  'invoices.flag.required': { fr: 'Le motif est obligatoire.', en: 'A reason is required.' },
+  'invoices.flag.failed': { fr: 'Impossible de signaler la facture.', en: 'Could not flag the invoice.' },
+  'invoices.done.flagged': {
+    fr: 'Facture {ref} signalée. Les administrateurs ont été notifiés.',
+    en: 'Invoice {ref} flagged. The admins have been notified.',
+  },
+
+  // Handle flag
+  'invoices.handleFlag': { fr: 'Marquer comme traitée', en: 'Mark as handled' },
+  'invoices.done.handled': {
+    fr: 'Signalement traité pour la facture {ref}.',
+    en: 'Flag handled for invoice {ref}.',
+  },
+
+  // Review badge
+  'invoices.review.flagged': { fr: 'Signalée', en: 'Flagged' },
+  'invoices.review.handled': { fr: 'Traitée', en: 'Handled' },
+  'invoices.review.none': { fr: 'Validée', en: 'Validated' },
+  'invoices.review.flaggedBy': {
+    fr: 'Signalée par {actor}',
+    en: 'Flagged by {actor}',
+  },
+  'invoices.review.flaggedNote': {
+    fr: "L'administrateur doit annuler cette facture et en émettre une corrigée.",
+    en: 'The admin must cancel this invoice and issue a corrected one.',
+  },
 
   // Verification and status changes, as toasts
-  'invoices.done.approved': { fr: 'Facture {ref} approuvée.', en: 'Invoice {ref} approved.' },
-  'invoices.done.sent': { fr: 'Facture {ref} marquée comme envoyée.', en: 'Invoice {ref} marked as sent.' },
-  'invoices.done.submitted': {
-    fr: 'Facture {ref} soumise à vérification.',
-    en: 'Invoice {ref} submitted for verification.',
-  },
-  'invoices.done.rejected': {
-    fr: "Facture {ref} renvoyée à l'administrateur.",
-    en: 'Invoice {ref} sent back to the admin.',
-  },
+
+
   'invoices.done.paid': { fr: 'Facture {ref} marquée comme payée.', en: 'Invoice {ref} marked as paid.' },
   'invoices.done.cancelled': { fr: 'Facture {ref} annulée.', en: 'Invoice {ref} cancelled.' },
   'invoices.done.updated': { fr: 'Facture {ref} modifiée.', en: 'Invoice {ref} updated.' },
@@ -113,12 +161,6 @@ export default defineMessages('invoices', {
   },
 
   // Confirmations
-  'invoices.approve.title': { fr: 'Approuver {ref} ?', en: 'Approve {ref}?' },
-  'invoices.approve.message': {
-    fr: "Elle reçoit son numéro légal et la date du jour, et peut ensuite être envoyée. Action irréversible.",
-    en: "It gets its legal number and today's date, and can then be sent. This cannot be undone.",
-  },
-  'invoices.approve': { fr: 'Approuver', en: 'Approve' },
   'invoices.send.title': { fr: 'Marquer {ref} comme envoyée ?', en: 'Mark {ref} as sent?' },
   'invoices.send.message': {
     fr: 'À faire une fois le PDF transmis au client. La facture devient alors définitive et peut être comptabilisée.',
@@ -129,8 +171,6 @@ export default defineMessages('invoices', {
   // Invoice detail
   'invoices.detail.title': { fr: 'Facture {ref}', en: 'Invoice {ref}' },
   'invoices.edit': { fr: 'Modifier', en: 'Edit' },
-  'invoices.submit': { fr: 'Soumettre à vérification', en: 'Submit for verification' },
-  'invoices.reject': { fr: 'Rejeter', en: 'Reject' },
   'invoices.markPaid': { fr: 'Marquer payée', en: 'Mark as paid' },
   'invoices.cancelInvoice': { fr: 'Annuler la facture', en: 'Cancel invoice' },
   'invoices.summary': { fr: 'Récapitulatif', en: 'Summary' },
@@ -234,9 +274,6 @@ export default defineMessages('invoices', {
 
   // Verification panel and rejection
   'invoices.review.title': { fr: 'Vérification', en: 'Verification' },
-  'invoices.review.submitted': { fr: 'Soumise à vérification', en: 'Submitted for verification' },
-  'invoices.review.approved': { fr: 'Approuvée', en: 'Approved' },
-  'invoices.review.rejected': { fr: 'Rejetée', en: 'Rejected' },
   'invoices.review.toCorrect': { fr: 'À corriger, selon {actor}', en: 'To correct, from {actor}' },
   'invoices.review.theAccountant': { fr: 'le comptable', en: 'the accountant' },
   'invoices.review.numberedBefore': {
@@ -247,21 +284,6 @@ export default defineMessages('invoices', {
     fr: "Pas encore soumise. Le numéro légal est attribué à l'approbation du comptable.",
     en: 'Not submitted yet. The legal number is assigned when the accountant approves it.',
   },
-  'invoices.reject.title': { fr: 'Rejeter {ref}', en: 'Reject {ref}' },
-  'invoices.reject.description': {
-    fr: "L'administrateur voit ce commentaire, corrige le brouillon et le soumet à nouveau.",
-    en: 'The admin sees this comment, corrects the draft and submits it again.',
-  },
-  'invoices.reject.field': { fr: 'À corriger', en: 'What should be corrected' },
-  'invoices.reject.placeholder': {
-    fr: 'ex. La formation est facturée à 7 % de TVA, pas 19 %.',
-    en: 'e.g. Training is billed at 7% VAT, not 19%.',
-  },
-  'invoices.reject.required': {
-    fr: "Indiquez ce que l'administrateur doit corriger.",
-    en: 'Say what the admin should correct.',
-  },
-  'invoices.reject.failed': { fr: 'Impossible de rejeter la facture.', en: 'Could not reject the invoice.' },
 
   // Pay and cancel
   'invoices.pay.title': { fr: 'Marquer {ref} comme payée', en: 'Mark {ref} as paid' },
@@ -395,4 +417,7 @@ export default defineMessages('invoices', {
   'invoices.clients.updated': { fr: 'Client « {name} » mis à jour.', en: 'Client "{name}" updated.' },
   'invoices.clients.couldNotSave': { fr: "Impossible d'enregistrer le client.", en: 'Could not save the client.' },
   'invoices.clients.loading': { fr: 'Chargement des clients…', en: 'Loading clients...' },
+  'invoices.review.submitted': { fr: 'Soumise', en: 'Submitted' },
+  'invoices.review.approved': { fr: 'Approuvée', en: 'Approved' },
+  'invoices.review.rejected': { fr: 'Refusée', en: 'Rejected' },
 });

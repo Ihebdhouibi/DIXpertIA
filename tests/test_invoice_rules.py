@@ -13,7 +13,7 @@ A rule that refuses everything passes every refusal test and is still wrong.
 import pytest
 from sqlalchemy import text
 
-from invoice_flow import draft, numbered, sent, submit
+from invoice_flow import draft, sent, numbered, submit
 
 pytestmark = pytest.mark.identity("admin")
 

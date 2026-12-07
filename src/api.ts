@@ -367,10 +367,6 @@ export const invoices = {
   /** Every recorded step of one invoice, newest first (#115). Admin and accountant. */
   history: (id: string | number) => request<InvoiceHistoryEvent[]>(`/api/invoices/${id}/history`),
   /** Verification before sending (#118): the admin submits and sends, the accountant decides. */
-  submit: (id: string | number) => request<Invoice>(`/api/invoices/${id}/submit`, { method: 'POST' }),
-  approve: (id: string | number) => request<Invoice>(`/api/invoices/${id}/approve`, { method: 'POST' }),
-  reject: (id: string | number, comment: string) =>
-    request<Invoice>(`/api/invoices/${id}/reject`, { method: 'POST', body: JSON.stringify({ comment }) }),
   send: (id: string | number) => request<Invoice>(`/api/invoices/${id}/send`, { method: 'POST' }),
   /** Paid in full on `paidOn` (YYYY-MM-DD), by the admin or the accountant (#126). */
   pay: (id: string | number, paidOn: string) =>
@@ -398,6 +394,17 @@ export const invoices = {
       body: JSON.stringify(body),
       headers: { 'Idempotency-Key': idempotencyKey },
     }),
+  validate: (id: string) =>
+    request<Invoice>(`/api/invoices/${id}/validate`, { method: 'POST' }),
+
+  flag: (id: string, comment: string) =>
+    request<Invoice>(`/api/invoices/${id}/flag`, {
+      method: 'POST',
+      body: JSON.stringify({ comment }),
+    }),
+
+  handleFlag: (id: string) =>
+    request<Invoice>(`/api/invoices/${id}/handle-flag`, { method: 'POST' }),
 };
 
 /** What the client form sends (#192); the server trims and validates it. */

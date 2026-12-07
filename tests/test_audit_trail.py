@@ -15,7 +15,6 @@ from sqlalchemy.exc import DBAPIError
 from account_flow import link_token
 from db_errors import INSUFFICIENT_PRIVILEGE, refused_with
 from invoice_flow import draft, sent, submit
-
 pytestmark = pytest.mark.identity("admin")
 
 # Accounts made here are not truncated between tests (users holds the fixture

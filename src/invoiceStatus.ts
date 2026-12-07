@@ -16,17 +16,23 @@ export const PROCESSING_STATUSES: readonly ProcessingStatus[] = ['Pending', 'Pro
 export type ReviewStatus = Invoice['reviewStatus'];
 export const REVIEW_STATUSES: readonly ReviewStatus[] = ['Not submitted', 'Submitted', 'Approved', 'Rejected'];
 export const REVIEW_TO_API: Record<ReviewStatus, string> = {
-  'Not submitted': 'not_submitted',
-  Submitted: 'submitted',
-  Approved: 'approved',
-  Rejected: 'rejected',
+  'Not submitted': 'invoices.review.notSubmitted',
+  Submitted: 'invoices.review.submitted',
+  Approved: 'invoices.review.approved',
+  Rejected: 'invoices.review.rejected',
+  None: 'invoices.review.none',
+  Flagged: 'invoices.review.flagged',
+  Handled: 'invoices.review.handled',
 };
 /** How each review state reads in the UI: "Submitted" is the accountant's "to verify". */
 export const REVIEW_LABEL: Record<ReviewStatus, MessageKey> = {
-  'Not submitted': 'common.status.Draft',
-  Submitted: 'common.status.To verify',
-  Approved: 'common.status.Approved',
+  'Not submitted': 'invoices.review.notSubmitted',
+  Submitted: 'invoices.review.submitted',
+  Approved: 'invoices.review.approved',
   Rejected: 'invoices.review.rejected',
+  None: 'invoices.review.none',
+  Flagged: 'invoices.review.flagged',
+  Handled: 'invoices.review.handled',
 };
 
 /**

@@ -105,7 +105,7 @@ export interface InvoiceItem {
 }
 
 export interface InvoiceReview {
-  action: 'submitted' | 'approved' | 'rejected';
+  action: 'submitted' | 'approved' | 'rejected' | 'flagged' | 'Flagged' | 'Handled' | 'None';
   actor: string;
   comment: string;
   /** ISO timestamp. */
@@ -156,7 +156,7 @@ export interface Invoice {
    */
   processingStatus: 'Pending' | 'Processed' | 'Completed' | 'Archived';
   /** The accountant's verification before sending (#118) - a third axis. */
-  reviewStatus: 'Not submitted' | 'Submitted' | 'Approved' | 'Rejected';
+  reviewStatus: 'Not submitted' | 'Submitted' | 'Approved' | 'Rejected' | 'Flagged' | 'Handled' | 'None';
   /** Submissions and decisions, oldest first; a rejection carries its comment. */
   reviews: InvoiceReview[];
   items: InvoiceItem[];
