@@ -184,19 +184,16 @@ def database():
     os.environ["DATABASE_URL"] = _role_url(APP_ROLE, APP_PASSWORD)
     os.environ["SCHEMA_DATABASE_URL"] = _role_url(OWNER_ROLE, OWNER_PASSWORD)
 
+    _provision(url)
+
     superuser = create_engine(url, isolation_level="AUTOCOMMIT")
     with superuser.connect() as c:
         c.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
         c.execute(text("CREATE SCHEMA public"))
-        # --- AJOUT 1 : Donner les droits sur le schéma tout de suite ---
         c.execute(text("ALTER SCHEMA public OWNER TO dixpertia_owner"))
         c.execute(text("GRANT USAGE, CREATE ON SCHEMA public TO dixpertia_owner, dixpertia_app"))
         c.execute(text("GRANT ALL ON SCHEMA public TO postgres"))
 
-
-    # The roles the policies name must exist before the migrations create
-    # policies that reference them.
-    _provision(url)
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
                    cwd=ROOT, check=True, capture_output=True, env=os.environ)
 
@@ -209,9 +206,6 @@ def database():
             "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public "
             "TO dixpertia_app, dixpertia_owner"
         ))
-    # -----------------------------------------------------------------------
-    # Table-level DELETE grants, which could not apply before the tables existed.
-    _provision(url)
 
     _seed_accounts(superuser)
     # Tests that assert directly in SQL use the owner: it is subject to the
