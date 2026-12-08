@@ -116,13 +116,16 @@ def test_only_a_submitted_invoice_is_decided(client, accountant, a_draft):
     assert act(client, accountant, a_draft["id"], "reject", comment="x").status_code == 409
 
 
-def test_an_unapproved_invoice_cannot_be_sent(client, admin, identities, a_draft, database):
-    assert act(client, admin, a_draft["id"], "send").status_code == 409
-    submit(client, identities, a_draft["id"])
-    assert act(client, admin, a_draft["id"], "send").status_code == 409
+def test_an_unvalidated_invoice_cannot_be_sent(client, admin, a_draft, database):
+    """A draft without a number cannot be sent, even by SQL."""
+    # API refuses it
+    assert client.post(f"/api/invoices/{a_draft['id']}/send", headers=admin).status_code == 409
+
+    # SQL refuses it too, through the trigger
     with database.connect() as c:
-        with pytest.raises(Exception, match="before the accountant approves it"):
-            c.execute(text("UPDATE invoices SET statut = 'ENVOYEE' WHERE id = :i"), {"i": int(a_draft["id"])})
+        with pytest.raises(Exception, match="before it is validated"):
+            c.execute(text("UPDATE invoices SET statut = 'ENVOYEE' WHERE id = :i"),
+                      {"i": int(a_draft["id"])})
 
 
 def test_bookkeeping_starts_when_the_invoice_is_sent(client, admin, identities, a_client):
