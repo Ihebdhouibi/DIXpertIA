@@ -15,9 +15,9 @@ from app.models.invoicing import (
     Invoice,
     InvoiceDirection,
     InvoiceItem,
+    InvoiceFlag,
     InvoiceProcessingStatus,
     InvoiceReview,
-    InvoiceReviewAction,
     InvoiceReviewStatus,
     InvoiceStatus,
     Supplier,
@@ -40,8 +40,8 @@ from app.schemas.invoicing import (
     InvoiceCancellation,
     InvoiceCreate,
     InvoicePayment,
-    InvoiceRejection,
     InvoiceUpdate,
+    InvoiceFlagRequest,
     ProcessingStatusUpdate,
     SupplierCreate,
     SupplierInvoiceCreate,
@@ -678,124 +678,133 @@ def _commit_review(db: Session, invoice: Invoice) -> InvoiceOut:
     return response
 
 
+
 @router.post(
-    "/invoices/{invoice_id}/submit",
+    "/invoices/{invoice_id}/validate",
     response_model=InvoiceOut,
     dependencies=[Depends(require_roles("admin"))],
 )
-def submit_invoice(
+def validate_invoice(
     invoice_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Send a draft to the accountant for verification (#118). Admin only.
+    """Validate and number a draft invoice (#265). Admin only.
 
-    A first submission, or a resubmission after a rejection once the admin has
-    corrected the draft (#125). From here the content is frozen.
+    Replaces the old submit+approve flow. Runs the legal-mentions checks,
+    assigns the legal number from the gapless series (#38), and sets
+    review_status to APPROVED (so the freeze triggers keep working without
+    any change). Creates the InvoiceReview row that records the transition.
     """
     invoice = _outgoing_draft(db, invoice_id)
-    if invoice.statut != InvoiceStatus.BROUILLON or invoice.review_status not in (
-            InvoiceReviewStatus.NOT_SUBMITTED, InvoiceReviewStatus.REJECTED):
-        raise ApiError(409, "invoice.not_submittable", ref=invoice.reference)
+    if invoice.statut != InvoiceStatus.BROUILLON:
+        raise ApiError(409, "invoice.not_a_draft", ref=invoice.reference)
+    if invoice.numero is not None:
+        raise ApiError(409, "invoice.already_validated", ref=invoice.reference)
     if not invoice.items:
         raise ApiError(422, "invoice.needs_a_line")
-    record_event(db, "invoice.submitted", "invoice", invoice.id,
-                 before={"review_status": invoice.review_status},
-                 after={"review_status": InvoiceReviewStatus.SUBMITTED})
-    invoice.review_status = InvoiceReviewStatus.SUBMITTED
-    db.add(InvoiceReview(invoice_id=invoice.id, actor_id=current_user.id,
-                         action=InvoiceReviewAction.SUBMITTED, comment=""))
-    # Every accountant is told (#116): whoever is free picks it up.
-    notify(db, users_with_role(db, "accountant"), kind="invoice_submitted", tone="info",
-           params={"ref": invoice.reference, "party": _counterparty(invoice)},
-           link="invoices", ref_type="invoice", ref_id=invoice.id, exclude=current_user.id)
-    return _commit_review(db, invoice)
 
-
-@router.post(
-    "/invoices/{invoice_id}/approve",
-    response_model=InvoiceOut,
-    dependencies=[Depends(require_roles("accountant"))],
-)
-def approve_invoice(
-    invoice_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Approve a submitted invoice: it gets its legal number now (#118).
-
-    Accountant only. The number comes from the gapless series (#38) inside this
-    transaction, with today as the issue date, so numbers keep following issue
-    dates (#39). A draft that was rejected and abandoned never took a number,
-    which is the point of allocating here rather than at creation.
-    """
-    invoice = _outgoing_draft(db, invoice_id)
-    if invoice.statut != InvoiceStatus.BROUILLON or invoice.review_status != InvoiceReviewStatus.SUBMITTED:
-        raise ApiError(409, "invoice.not_awaiting_review", ref=invoice.reference)
-    if invoice.cree_par_id == current_user.id:
-        raise ApiError(403, "invoice.no_self_approval")
-    # An invoice without its mandatory mentions is not valid for the client's
-    # books (#189): say what to complete instead of numbering it.
     missing = _missing_legal_mentions(invoice)
     if missing:
         raise ApiError(409, "invoice.missing_legal_mentions", ref=invoice.reference,
                        missing=", ".join(t(key) for key in missing))
+
     issued_on = date.today()
-    # ck_invoices_dates would refuse it at the database; say what to do instead.
     if invoice.date_echeance < issued_on:
         raise ApiError(409, "invoice.due_before_today", ref=invoice.reference,
                        due=format_date(invoice.date_echeance))
+
     before = {"review_status": invoice.review_status, "numero": invoice.numero,
               "date_emission": invoice.date_emission}
     invoice.review_status = InvoiceReviewStatus.APPROVED
-    # A legacy draft may already hold a number from before #118; it keeps it.
     if invoice.numero is None:
         invoice.numero = _allocate_invoice_number(db, "FA", issued_on.year)
         invoice.date_emission = issued_on
-    record_event(db, "invoice.approved", "invoice", invoice.id, before=before, after={
+
+    record_event(db, "invoice.validated", "invoice", invoice.id, before=before, after={
         "review_status": invoice.review_status, "numero": invoice.numero,
         "date_emission": invoice.date_emission,
     })
-    db.add(InvoiceReview(invoice_id=invoice.id, actor_id=current_user.id,
-                         action=InvoiceReviewAction.APPROVED, comment=""))
-    notify(db, [invoice.cree_par_id], kind="invoice_approved", tone="success",
-           params={"ref": invoice.numero, "party": _counterparty(invoice)},
+    return _commit_review(db, invoice)
+
+
+@router.post(
+    "/invoices/{invoice_id}/flag",
+    response_model=InvoiceOut,
+    dependencies=[Depends(require_roles("accountant"))],
+)
+def flag_invoice(
+    invoice_id: int,
+    payload: InvoiceFlagRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Flag an issued invoice (#265). Accountant only.
+
+    Inserts one row in invoice_flags, notifies every admin, and writes to the
+    audit trail. Only an outgoing, numbered, non-cancelled invoice can be
+    flagged. The unique partial index (handled_at IS NULL) guarantees at most
+    one open flag per invoice.
+    """
+    invoice = _any_invoice(db, invoice_id)
+    if invoice.direction != InvoiceDirection.OUTGOING:
+        raise ApiError(409, "invoice.supplier_bill_not_reviewed", ref=invoice.reference)
+    if invoice.numero is None:
+        raise ApiError(409, "invoice.cannot_flag_unvalidated", ref=invoice.reference)
+    if invoice.statut == InvoiceStatus.ANNULEE:
+        raise ApiError(409, "invoice.not_cancellable", ref=invoice.reference,
+                       status=status_word(invoice.statut))
+
+    open_flag = db.query(InvoiceFlag).filter(
+        InvoiceFlag.invoice_id == invoice.id,
+        InvoiceFlag.handled_at.is_(None),
+    ).first()
+    if open_flag:
+        raise ApiError(409, "invoice.already_flagged", ref=invoice.reference)
+
+    db.add(InvoiceFlag(
+        invoice_id=invoice.id,
+        comment=payload.comment,
+        flagged_by=current_user.id,
+    ))
+    record_event(db, "invoice.flagged", "invoice", invoice.id,
+                 after={"comment": payload.comment})
+    notify(db, users_with_role(db, "admin"), kind="invoice_flagged", tone="warning",
+           params={"ref": invoice.reference, "party": _counterparty(invoice),
+                   "comment": payload.comment},
            link="invoices", ref_type="invoice", ref_id=invoice.id, exclude=current_user.id)
     return _commit_review(db, invoice)
 
 
 @router.post(
-    "/invoices/{invoice_id}/reject",
+    "/invoices/{invoice_id}/handle-flag",
     response_model=InvoiceOut,
-    dependencies=[Depends(require_roles("accountant"))],
+    dependencies=[Depends(require_roles("admin"))],
 )
-def reject_invoice(
+def handle_flag(
     invoice_id: int,
-    payload: InvoiceRejection,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Send a submitted invoice back with what to correct (#118).
+    """Mark the open flag of an invoice as handled (#265). Admin only.
 
-    Accountant only, and the comment is mandatory: it is what the admin works
-    from. The draft becomes editable again (#125) and can be resubmitted.
+    Sets handled_by/handled_at on the open row. The immutability trigger
+    refuses a second handling and any other change. Writes to the audit trail.
     """
-    invoice = _outgoing_draft(db, invoice_id)
-    if invoice.statut != InvoiceStatus.BROUILLON or invoice.review_status != InvoiceReviewStatus.SUBMITTED:
-        raise ApiError(409, "invoice.not_awaiting_review", ref=invoice.reference)
-    if invoice.cree_par_id == current_user.id:
-        raise ApiError(403, "invoice.no_self_rejection")
-    record_event(db, "invoice.rejected", "invoice", invoice.id,
-                 before={"review_status": invoice.review_status},
-                 after={"review_status": InvoiceReviewStatus.REJECTED, "comment": payload.comment})
-    invoice.review_status = InvoiceReviewStatus.REJECTED
-    db.add(InvoiceReview(invoice_id=invoice.id, actor_id=current_user.id,
-                         action=InvoiceReviewAction.REJECTED, comment=payload.comment))
-    notify(db, [invoice.cree_par_id], kind="invoice_rejected", tone="warning",
-           params={"ref": invoice.reference, "party": _counterparty(invoice), "comment": payload.comment},
-           link="invoices", ref_type="invoice", ref_id=invoice.id, exclude=current_user.id)
-    return _commit_review(db, invoice)
+    invoice = _any_invoice(db, invoice_id)
+    open_flag = db.query(InvoiceFlag).filter(
+        InvoiceFlag.invoice_id == invoice.id,
+        InvoiceFlag.handled_at.is_(None),
+    ).first()
+    if open_flag is None:
+        raise ApiError(409, "invoice.not_flagged", ref=invoice.reference)
 
+    open_flag.handled_by = current_user.id
+    open_flag.handled_at = datetime.now(timezone.utc)
+    record_event(db, "invoice.flag_handled", "invoice", invoice.id,
+                 before={"flag_id": open_flag.id},
+                 after={"handled_by": current_user.id, "handled_at": open_flag.handled_at.isoformat()})
+    return _commit_review(db, invoice)
 
 @router.post(
     "/invoices/{invoice_id}/send",
@@ -812,8 +821,8 @@ def send_invoice(invoice_id: int, db: Session = Depends(get_db)):
     invoice = _outgoing_draft(db, invoice_id)
     if invoice.statut != InvoiceStatus.BROUILLON:
         raise ApiError(409, "invoice.already_left_draft", ref=invoice.reference)
-    if invoice.review_status != InvoiceReviewStatus.APPROVED:
-        raise ApiError(409, "invoice.send_before_approval", ref=invoice.reference)
+    if invoice.numero is None:
+        raise ApiError(409, "invoice.send_before_validation", ref=invoice.reference)
     record_event(db, "invoice.sent", "invoice", invoice.id,
                  before={"statut": invoice.statut}, after={"statut": InvoiceStatus.ENVOYEE})
     invoice.statut = InvoiceStatus.ENVOYEE

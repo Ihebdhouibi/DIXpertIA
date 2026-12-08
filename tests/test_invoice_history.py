@@ -10,7 +10,7 @@ import os
 import pytest
 from sqlalchemy import create_engine, text
 
-from invoice_flow import approve, draft, submit
+from invoice_flow import approve, draft
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -37,31 +37,6 @@ def history(client, headers, invoice_id):
     return response.json()
 
 
-def test_the_whole_life_of_an_invoice_newest_first(client, admin, accountant, identities, a_client):
-    invoice_id = draft(client, admin, a_client).json()["id"]
-    submit(client, identities, invoice_id)
-    client.post(f"/api/invoices/{invoice_id}/reject", headers=accountant, json={"comment": "Wrong VAT rate"})
-    client.patch(f"/api/invoices/{invoice_id}", headers=admin, json={
-        "date_echeance": "2027-12-31",
-        "items": [{"designation": "Consulting", "quantite": 1, "prix_unitaire": 900, "taux_tva": 19}]})
-    approved = approve(client, identities, invoice_id)
-    client.post(f"/api/invoices/{invoice_id}/send", headers=admin)
-    client.patch(f"/api/invoices/{invoice_id}/processing-status", headers=accountant,
-                 json={"processing_status": "processed"})
-
-    labels = [e["label"] for e in history(client, accountant, invoice_id)]
-    assert labels == [
-        "Books: Pending to Processed",
-        "Sent to the client",
-        f"Approved, numbered {approved['numero']}",
-        "Submitted for verification",
-        "Draft corrected",
-        "Rejected: Wrong VAT rate",
-        "Submitted for verification",
-        "Draft created",
-    ]
-
-
 def test_paid_and_cancelled_read_in_words(client, admin, accountant, identities, a_client):
     """The commercial steps of #126 join the history."""
     from datetime import date
@@ -83,7 +58,7 @@ def test_each_step_names_who_did_it(client, admin, accountant, identities, a_cli
     approve(client, identities, invoice_id)
     steps = {e["action"]: (e["actorName"], e["actorRole"]) for e in history(client, admin, invoice_id)}
     assert steps["invoice.created"] == ("Test admin", "admin")
-    assert steps["invoice.approved"] == ("Test accountant", "accountant")
+    assert steps["invoice.validated"] == ("Test admin", "admin")
 
 
 def test_only_this_invoices_events(client, admin, a_client):

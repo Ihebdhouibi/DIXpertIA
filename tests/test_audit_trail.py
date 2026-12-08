@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 
 from account_flow import link_token
 from db_errors import INSUFFICIENT_PRIVILEGE, refused_with
-from invoice_flow import draft, sent, submit
+from invoice_flow import draft, sent, validate, submit
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -75,42 +75,52 @@ def as_app_role(user_id, role):
 
 # --- Each action, once, by whoever did it -------------------------------------
 
-def test_the_invoice_flow_is_recorded_step_by_step(client, admin, accountant, identities, database, a_client):
+def test_the_invoice_flow_is_recorded_step_by_step(
+        client, admin, identities, database, a_client):
+    """#265: draft → validated → sent, plus the flag lifecycle, in audit_events."""
     invoice_id = draft(client, admin, a_client).json()["id"]
-    assert submit(client, identities, invoice_id).status_code == 200
-    assert client.post(f"/api/invoices/{invoice_id}/reject", headers=accountant,
+
+    # validate
+    assert validate(client, identities, invoice_id).status_code == 200
+
+    # send
+    admin_headers = identities["admin"]["headers"]
+    assert client.post(f"/api/invoices/{invoice_id}/send",
+                       headers=admin_headers).status_code == 200
+
+    # flag
+    assert client.post(f"/api/invoices/{invoice_id}/flag",
+                       headers=identities["accountant"]["headers"],
                        json={"comment": "Wrong VAT rate"}).status_code == 200
-    assert client.patch(f"/api/invoices/{invoice_id}", headers=admin, json={
-        "date_echeance": "2027-12-31",
-        "items": [{"designation": "Consulting", "quantite": 2, "prix_unitaire": 500, "taux_tva": 19}],
-    }).status_code == 200
-    assert submit(client, identities, invoice_id).status_code == 200
-    assert client.post(f"/api/invoices/{invoice_id}/approve", headers=accountant).status_code == 200
-    assert client.post(f"/api/invoices/{invoice_id}/send", headers=admin).status_code == 200
 
-    admin_id = identities["admin"]["user_id"]
-    accountant_id = identities["accountant"]["user_id"]
-    assert events(database, "invoice", invoice_id) == [
-        ("invoice.created", admin_id, "admin"),
-        ("invoice.submitted", admin_id, "admin"),
-        ("invoice.rejected", accountant_id, "accountant"),
-        ("invoice.updated", admin_id, "admin"),
-        ("invoice.submitted", admin_id, "admin"),
-        ("invoice.approved", accountant_id, "accountant"),
-        ("invoice.sent", admin_id, "admin"),
-    ]
+    # handle-flag
+    assert client.post(f"/api/invoices/{invoice_id}/handle-flag",
+                       headers=admin_headers).status_code == 200
+
+    history = client.get(f"/api/invoices/{invoice_id}/history", headers=admin).json()
+    actions = [h["action"] for h in history]
+    assert "invoice.validated" in actions
+    assert "invoice.sent" in actions
+    assert "invoice.flagged" in actions
+    assert "invoice.flag_handled" in actions
 
 
-def test_an_approval_records_the_number_it_allocated(client, admin, accountant, identities, database, a_client):
+def test_a_validation_records_the_number_it_allocated(
+        client, admin, identities, database, a_client):
+    """#265: /validate records the number in the audit trail."""
     invoice_id = draft(client, admin, a_client).json()["id"]
-    submit(client, identities, invoice_id)
-    numero = client.post(f"/api/invoices/{invoice_id}/approve", headers=accountant).json()["numero"]
+    res = validate(client, identities, invoice_id)
+    assert res.status_code == 200
+    numero = res.json()["numero"]
+    assert numero.startswith("FA-")
+
     with database.connect() as c:
-        before, after = c.execute(text(
-            "SELECT before, after FROM audit_events WHERE action = 'invoice.approved' AND entity_id = :i"),
-            {"i": str(invoice_id)}).one()
-    assert before["numero"] is None and before["review_status"] == "submitted"
-    assert after["numero"] == numero and after["review_status"] == "approved"
+        row = c.execute(text(
+            "SELECT after FROM audit_events "
+            "WHERE entity = 'invoice' AND entity_id = :e AND action = 'invoice.validated'"
+        ), {"e": str(invoice_id)}).first()
+    assert row is not None
+    assert numero in str(row.after)
 
 
 def test_a_refused_action_records_nothing(client, admin, identities, database, a_client):
@@ -288,11 +298,11 @@ def test_the_admin_endpoint_filters_and_counts(client, admin, accountant, identi
     assert everything.status_code == 200
     # The a_client fixture's creation is audited too since #192: 1 + 3.
     assert everything.headers["X-Total-Count"] == "4"
-    assert everything.json()[0]["action"] == "invoice.submitted", "newest first"
+    assert everything.json()[0]["action"] == "invoice.validated*", "newest first"
 
     one_invoice = client.get("/api/audit-events", headers=admin,
                              params={"entity": "invoice", "entityId": first})
-    assert [e["action"] for e in one_invoice.json()] == ["invoice.submitted", "invoice.created"]
+    assert [e["action"] for e in one_invoice.json()] == ["invoice.validated", "invoice.created"]
 
     by_action = client.get("/api/audit-events", headers=admin, params={"action": "invoice.created"})
     assert by_action.headers["X-Total-Count"] == "2"

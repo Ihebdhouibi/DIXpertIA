@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    func,
     Index,
     Integer,
     Numeric,
@@ -462,3 +463,21 @@ class InvoiceItem(Base):
         # view and every PDF render takes this path.
         Index("ix_invoice_items_invoice_id", "invoice_id"),
     )
+
+
+class InvoiceFlag(Base):
+    """A flag raised by the accountant on an issued invoice (#265).
+
+    One row per flag. An invoice can be flagged again after a previous flag
+    was handled. The immutability trigger (see the migration) refuses delete,
+    rewrite, and a second handling.
+    """
+    __tablename__ = "invoice_flags"
+
+    id = Column(Integer, primary_key=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False)
+    comment = Column(Text, nullable=False)
+    flagged_by = Column(String, ForeignKey("users.id"), nullable=False)
+    flagged_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    handled_by = Column(String, ForeignKey("users.id"), nullable=True)
+    handled_at = Column(DateTime(timezone=True), nullable=True)

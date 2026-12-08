@@ -159,15 +159,6 @@ def test_a_submitted_draft_cannot_be_edited(client, admin, identities, draft, da
                       {"i": int(draft["id"])})
 
 
-def test_a_rejected_draft_can_be_corrected_and_resubmitted(client, admin, identities, draft):
-    accountant = identities["accountant"]["headers"]
-    assert submit(client, identities, draft["id"]).status_code == 200
-    rejected = client.post(f"/api/invoices/{draft['id']}/reject", headers=accountant,
-                           json={"comment": "Travel is billed at cost, 0% VAT"})
-    assert rejected.status_code == 200
-    assert edit(client, admin, draft["id"]).status_code == 200, "a rejection reopens the draft"
-    again = submit(client, identities, draft["id"])
-    assert again.status_code == 200 and again.json()["reviewStatus"] == "Submitted"
 
 
 def test_a_supplier_bill_is_still_recorded_with_its_lines(client, admin):

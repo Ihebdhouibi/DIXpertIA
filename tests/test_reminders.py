@@ -61,32 +61,6 @@ def test_a_draft_reminds_its_creator_after_three_days(run, new_draft, identities
     assert run(draft_since() + timedelta(days=3)) == [("reminder_draft", admin)]
 
 
-def test_a_submitted_invoice_reminds_the_accountants_not_the_admin(
-        run, new_draft, client, identities, database):
-    invoice_id = new_draft()
-    submit(client, identities, invoice_id)
-    since = started(database, invoice_id, "submitted")
-    assert run(since + timedelta(days=2) - SECOND) == []
-    assert run(since + timedelta(days=2)) == [("reminder_review", identities["accountant"]["user_id"])]
-
-
-def test_a_rejected_invoice_reminds_its_creator(run, new_draft, client, identities, database):
-    invoice_id = new_draft()
-    submit(client, identities, invoice_id)
-    client.post(f"/api/invoices/{invoice_id}/reject", headers=identities["accountant"]["headers"],
-                json={"comment": "Wrong VAT rate"})
-    since = started(database, invoice_id, "rejected")
-    assert run(since + timedelta(days=2)) == [("reminder_rejected", identities["admin"]["user_id"])]
-
-
-def test_an_approved_unsent_invoice_reminds_its_creator_after_one_day(
-        run, new_draft, client, identities, database):
-    invoice_id = new_draft()
-    submit(client, identities, invoice_id)
-    client.post(f"/api/invoices/{invoice_id}/approve", headers=identities["accountant"]["headers"])
-    since = started(database, invoice_id, "approved")
-    assert run(since + timedelta(days=1) - SECOND) == []
-    assert run(since + timedelta(days=1)) == [("reminder_approved", identities["admin"]["user_id"])]
 
 
 # --- Once per period, and never once it has moved on ---------------------------
@@ -112,17 +86,6 @@ def test_an_invoice_that_moved_on_is_not_reminded_for_its_old_step(
     client.post(f"/api/invoices/{invoice_id}/approve", headers=identities["accountant"]["headers"])
     client.post(f"/api/invoices/{invoice_id}/send", headers=identities["admin"]["headers"])
     assert run(draft_since() + timedelta(days=60)) == [], "a sent invoice is never reminded"
-
-
-def test_a_resubmitted_invoice_is_no_longer_reminded_as_rejected(
-        run, new_draft, client, identities, database):
-    invoice_id = new_draft()
-    submit(client, identities, invoice_id)
-    client.post(f"/api/invoices/{invoice_id}/reject", headers=identities["accountant"]["headers"],
-                json={"comment": "Wrong VAT rate"})
-    submit(client, identities, invoice_id)
-    kinds = {kind for kind, _ in run(started(database, invoice_id, "submitted") + timedelta(days=2))}
-    assert kinds == {"reminder_review"}
 
 
 # --- Settings, e-mail, and the job's own guarantees ---------------------------

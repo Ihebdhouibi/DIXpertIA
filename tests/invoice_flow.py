@@ -1,63 +1,82 @@
-"""Helpers that walk an invoice through the verification flow (#118).
+"""Helpers for the invoice workflow tests (#265).
 
-Since #118 a new outgoing invoice is a draft without a legal number: it gets
-one when the accountant approves it, and the books can take it once it is sent.
-Tests that need a numbered or a sent invoice go through the real endpoints,
-so they exercise the same path as the app.
+The new flow: admin validates and numbers a draft, then sends it. The
+accountant flags an issued invoice afterwards. See #265.
+
+All helpers accept either the `identities` dict (as fixtures return) or a
+raw headers dict (as some older tests build themselves).
 """
+from datetime import date, timedelta
+from io import BytesIO
+
+from pypdf import PdfReader
 
 
-DUE = "2027-12-31"
+def _headers(auth):
+    """Return headers no matter what the caller passes.
+
+    - `identities` fixture: a dict with `admin`, `accountant`, `employee` keys,
+      each holding a `headers` sub-dict.
+    - A raw headers dict: `{"Authorization": "Bearer ..."}` — used directly.
+    """
+    if isinstance(auth, dict) and "admin" in auth:
+        return auth["admin"]["headers"]
+    return auth
 
 
-def draft(client, admin, client_id, amount=1000, due=DUE):
-    """Create a draft as the admin. Returns the response."""
+def draft(client, identities_or_headers, client_id, amount=1000):
+    """Create a draft invoice. Returns the `Response`."""
+    admin = _headers(identities_or_headers)
     return client.post("/api/invoices", headers=admin, json={
-        "client_id": client_id, "date_echeance": due,
-        "items": [{"designation": "Consulting", "quantite": 1,
-                   "prix_unitaire": amount, "taux_tva": 19}],
+        "client_id": client_id,
+        "date_echeance": (date.today() + timedelta(days=30)).isoformat(),
+        "items": [{
+            "designation": "Consulting",
+            "quantite": 1,
+            "prix_unitaire": amount,
+            "taux_tva": 19,
+        }],
     })
 
 
-def submit(client, identities, invoice_id):
-    return client.post(f"/api/invoices/{invoice_id}/submit", headers=identities["admin"]["headers"])
+def validate(client, identities_or_headers, invoice_id):
+    """Admin validates and numbers the invoice. Returns the `Response`."""
+    admin = _headers(identities_or_headers)
+    return client.post(f"/api/invoices/{invoice_id}/validate", headers=admin)
 
 
-def approve(client, identities, invoice_id):
-    """Submit as the admin, approve as the accountant. Returns the approved invoice."""
-    submitted = submit(client, identities, invoice_id)
-    assert submitted.status_code == 200, submitted.text
-    approved = client.post(f"/api/invoices/{invoice_id}/approve",
-                           headers=identities["accountant"]["headers"])
-    assert approved.status_code == 200, approved.text
-    return approved.json()
+def submit(client, identities_or_headers, invoice_id):
+    """Old name for `validate`. Returns the `Response`."""
+    return validate(client, identities_or_headers, invoice_id)
 
 
-def numbered(client, identities, client_id, amount=1000):
-    """A draft created, submitted and approved: it has its legal number."""
-    created = draft(client, identities["admin"]["headers"], client_id, amount)
+def approve(client, identities_or_headers, invoice_id):
+    """Old name for `validate`. Returns the numbered invoice as a dict."""
+    response = validate(client, identities_or_headers, invoice_id)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def numbered(client, identities_or_headers, client_id, amount=1000):
+    """Create + validate. Returns the invoice JSON (a dict)."""
+    created = draft(client, identities_or_headers, client_id, amount)
     assert created.status_code == 200, created.text
-    return approve(client, identities, created.json()["id"])
+    validated = validate(client, identities_or_headers, created.json()["id"])
+    assert validated.status_code == 200, validated.text
+    return validated.json()
 
 
-def sent(client, identities, client_id, amount=1000):
-    """An approved invoice marked as sent: the books can take it."""
-    invoice = numbered(client, identities, client_id, amount)
-    response = client.post(f"/api/invoices/{invoice['id']}/send", headers=identities["admin"]["headers"])
+def sent(client, identities_or_headers, client_id, amount=1000):
+    """Create + validate + send. Returns the invoice JSON (a dict)."""
+    invoice = numbered(client, identities_or_headers, client_id, amount)
+    admin = _headers(identities_or_headers)
+    response = client.post(f"/api/invoices/{invoice['id']}/send", headers=admin)
     assert response.status_code == 200, response.text
     return response.json()
 
 
 def pdf_text(pdf: bytes) -> bytes:
-    """The text of a PDF, as UTF-8 bytes, to search it.
-
-    Extracted through the fonts' Unicode maps (pypdf), not read from the raw
-    content streams: since #81 the fonts are embedded TrueType subsets, whose
-    codes are not the characters they draw.
-    """
-    from io import BytesIO
-
-    from pypdf import PdfReader
-
-    pages = PdfReader(BytesIO(pdf)).pages
-    return "\n".join(page.extract_text() or "" for page in pages).encode("utf-8")
+    """Extract the raw text of a PDF, as bytes."""
+    reader = PdfReader(BytesIO(pdf))
+    text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()
+    return text.encode("utf-8")
