@@ -150,8 +150,8 @@ def test_a_notification_is_read_in_the_readers_language(client, admin, accountan
     # Admin reads it in FR, then EN
     [fr] = client.get("/api/notifications", headers={**admin, **FR}).json()
     [en] = client.get("/api/notifications", headers={**admin, **EN}).json()
-    assert "signalée" in fr["text"].lower() or "flagged" not in fr["text"].lower()
-    assert "flagged" in en["text"].lower() or "signalée" not in en["text"].lower()
+    assert "signalée" in fr["message"].lower()
+    assert "flagged" in en["message"].lower()
 
 
 # --- E-mails: the recipient's account language ------------------------------------------
