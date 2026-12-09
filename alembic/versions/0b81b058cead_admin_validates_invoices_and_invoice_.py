@@ -114,6 +114,30 @@ def upgrade() -> None:
         FOR EACH ROW EXECUTE FUNCTION trg_invoice_flags_immutable();
     """)
 
+
+    # A flag only makes sense on a numbered client invoice, not cancelled.
+    op.execute("""
+    CREATE OR REPLACE FUNCTION trg_invoice_flag_target() RETURNS trigger AS $$
+    BEGIN
+        IF NOT EXISTS (
+            SELECT 1 FROM invoices
+            WHERE id = NEW.invoice_id
+              AND direction = 'OUTGOING'
+              AND numero IS NOT NULL
+              AND statut <> 'ANNULEE'
+        ) THEN
+            RAISE EXCEPTION 'invoice % cannot be flagged: it must be a numbered client invoice, not cancelled',
+                NEW.invoice_id;
+        END IF;
+        RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    CREATE TRIGGER invoice_flag_target
+        BEFORE INSERT ON invoice_flags
+        FOR EACH ROW EXECUTE FUNCTION trg_invoice_flag_target();
+    """)
+
     #  RLS
     op.execute("ALTER TABLE invoice_flags ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE invoice_flags FORCE ROW LEVEL SECURITY")
@@ -135,6 +159,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS invoice_flags CASCADE")
+
+    op.execute("DROP FUNCTION IF EXISTS trg_invoice_flag_target()")
+    op.execute("DROP FUNCTION IF EXISTS trg_invoice_flags_immutable()")
 
     # Restore the exact original function from 0a9e93edb45b
     op.execute(f"""

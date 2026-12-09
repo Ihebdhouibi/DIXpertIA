@@ -425,7 +425,10 @@ CATALOG: dict[str, dict[str, str]] = {
     "db.flag_only_handled_fields": {
         "en": "Only handled_by and handled_at can be updated on an invoice flag.",
         "fr": "Seuls handled_by et handled_at peuvent être modifiés sur un signalement de facture."},
-
+    "db.flag_needs_a_numbered_outgoing": {
+        "en": "Invoice {0} cannot be flagged: it must be a numbered client invoice, not cancelled.",
+        "fr": "La facture {0} ne peut pas être signalée : elle doit être une facture client numérotée, non annulée.",
+    },
     # Notifications, rendered from their kind and parameters
     "notification.contact_request": {
         "en": "New enquiry from {name} about {topic_label}.",
@@ -789,7 +792,7 @@ def format_amount(value: Decimal | float | int, locale: str | None = None) -> st
     if loc == "fr":
         # A no-break space between thousands. Not the narrow one (U+202F)
         # French typography prefers: neither PDF font has that glyph (#81).
-        text = text.replace(",", " ").replace(".", ",")
+        text = text.replace(",", "\u00a0").replace(".", ",")
     return f"{text} TND"
 
 
@@ -856,6 +859,9 @@ _DB_FORMATS = {
     "An invoice flag cannot be deleted.": "db.flag_not_deletable",
     "An invoice flag cannot be handled twice.": "db.flag_handled_twice",
     "Only handled_by and handled_at can be updated on an invoice flag.": "db.flag_only_handled_fields",
+    # #265: a flag only on a numbered, non-cancelled, outgoing invoice
+    "invoice % cannot be flagged: it must be a numbered client invoice, "
+    "not cancelled": "db.flag_needs_a_numbered_outgoing",
 }
 
 
