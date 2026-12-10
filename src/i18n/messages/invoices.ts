@@ -395,4 +395,61 @@ export default defineMessages('invoices', {
   'invoices.clients.updated': { fr: 'Client « {name} » mis à jour.', en: 'Client "{name}" updated.' },
   'invoices.clients.couldNotSave': { fr: "Impossible d'enregistrer le client.", en: 'Could not save the client.' },
   'invoices.clients.loading': { fr: 'Chargement des clients…', en: 'Loading clients...' },
+  // #265 — admin validates, accountant reviews after issue
+
+  'invoices.validate.action': { fr: 'Valider et numéroter', en: 'Validate and number' },
+  'invoices.validate.title': { fr: 'Valider la facture {ref} ?', en: 'Validate invoice {ref}?' },
+  'invoices.validate.message': {
+    fr: "Cette action attribue le numéro légal et fige la facture. Vous pourrez ensuite l'envoyer au client.",
+    en: 'This assigns the legal number and freezes the invoice. You can then send it to the client.',
+  },
+  'invoices.validate.confirm': { fr: 'Valider', en: 'Validate' },
+  'invoices.done.validated': {
+    fr: 'Facture {ref} validée et numérotée.',
+    en: 'Invoice {ref} validated and numbered.',
+  },
+
+  'invoices.send.action': { fr: 'Envoyer', en: 'Send' },
+  'invoices.send.confirm': { fr: 'Envoyer', en: 'Send' },
+
+  'invoices.flag.action': { fr: 'Signaler', en: 'Flag' },
+  'invoices.flag.title': { fr: 'Signaler la facture {ref}', en: 'Flag invoice {ref}' },
+  'invoices.flag.description': {
+    fr: "Expliquez à l'administrateur ce qui doit être corrigé. Il annulera la facture et en émettra une nouvelle.",
+    en: 'Explain to the admin what needs fixing. They will cancel the invoice and issue a corrected one.',
+  },
+  'invoices.flag.field': { fr: 'Motif du signalement (obligatoire)', en: 'Reason (mandatory)' },
+  'invoices.flag.placeholder': {
+    fr: 'Ex. : Le montant de la ligne 1 est incorrect…',
+    en: 'E.g. Line 1 amount is incorrect...',
+  },
+  'invoices.flag.required': { fr: 'Le motif est obligatoire.', en: 'A reason is required.' },
+  'invoices.flag.failed': { fr: 'Impossible de signaler la facture.', en: 'Could not flag the invoice.' },
+  'invoices.done.flagged': {
+    fr: 'Facture {ref} signalée. Les administrateurs ont été notifiés.',
+    en: 'Invoice {ref} flagged. The admins have been notified.',
+  },
+
+  'invoices.handleFlag': { fr: 'Marquer comme traitée', en: 'Mark as handled' },
+  'invoices.done.flagHandled': {
+    fr: 'Signalement traité pour la facture {ref}.',
+    en: 'Flag handled for invoice {ref}.',
+  },
+
+  'invoices.review.flagOpen': {
+    fr: 'Signalement en cours',
+    en: 'Open flag',
+  },
+  'invoices.review.flagOpenHint': {
+    fr: "Corrigez la facture (annulation puis nouvelle facture) avant de marquer le signalement comme traité.",
+    en: 'Correct the invoice (cancel and re-issue) before marking the flag as handled.',
+  },
+  'invoices.review.loading': { fr: "Chargement de l'historique…", en: 'Loading history...' },
+  'invoices.review.empty': { fr: 'Aucun événement pour le moment.', en: 'No events yet.' },
+  'invoices.review.created': { fr: 'Brouillon créé', en: 'Draft created' },
+  'invoices.review.updated': { fr: 'Brouillon corrigé', en: 'Draft corrected' },
+  'invoices.review.validated': { fr: 'Validée et numérotée', en: 'Validated and numbered' },
+  'invoices.review.sent': { fr: 'Envoyée au client', en: 'Sent to the client' },
+  'invoices.review.flagged': { fr: 'Signalée', en: 'Flagged' },
+  'invoices.review.flagHandled': { fr: 'Signalement traité', en: 'Flag handled' },
 });

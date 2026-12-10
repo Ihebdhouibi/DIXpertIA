@@ -8,7 +8,7 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { Plus, Download, ArrowRight, X, Pencil, Send, CheckCircle2, XCircle, SearchCheck, Banknote, Ban } from 'lucide-react';
+import { Plus, Download, ArrowRight, X, Pencil, Send, CheckCircle2, AlertCircle, XCircle, SearchCheck, Banknote, Ban } from 'lucide-react';
 import { Invoice, UserRole, Client } from '../types';
 import StatusBadge, { ProcessingBadge, ReviewBadge } from './StatusBadge';
 import Avatar from './ui/Avatar';
@@ -35,7 +35,7 @@ import Dialog from './ui/Dialog';
 import InvoiceCreateDialog from './InvoiceCreateDialog';
 import InvoiceEditDialog from './InvoiceEditDialog';
 import InvoicePdfPreview from './InvoicePdfPreview';
-import { InvoiceReviewPanel, RejectInvoiceDialog } from './InvoiceReview';
+import { InvoiceReviewPanel, FlagInvoiceDialog } from './InvoiceReview';
 import { CancelInvoiceDialog, PayInvoiceDialog } from './InvoiceStatusDialogs';
 import InvoiceHistory from './InvoiceHistory';
 import Button from './ui/Button';
@@ -74,7 +74,7 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
 
   const toast = useToast();
   const confirm = useConfirm();
-  const [rejecting, setRejecting] = useState<Invoice | null>(null);
+  const [flagging, setFlagging] = useState<Invoice | null>(null);
   const [paying, setPaying] = useState<Invoice | null>(null);
   const [cancelling, setCancelling] = useState<Invoice | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -415,20 +415,20 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
     }
   };
 
-  const approve = async (invoice: Invoice) => {
+  const validate = async (invoice: Invoice) => {
     const ok = await confirm({
-      title: t('invoices.approve.title', { ref: invoice.reference }),
-      message: t('invoices.approve.message'),
-      confirmLabel: t('invoices.approve'),
+      title: t('invoices.validate.title', { ref: invoice.reference }),
+      message: t('invoices.validate.message'),
+      confirmLabel: t('invoices.validate.confirm'),
     });
-    if (ok) await runReview('invoices.done.approved', () => api.invoices.approve(invoice.id));
+    if (ok) await runReview('invoices.done.validated', () => api.invoices.validate(invoice.id));
   };
 
-  const markSent = async (invoice: Invoice) => {
+  const sendToClient = async (invoice: Invoice) => {
     const ok = await confirm({
       title: t('invoices.send.title', { ref: invoice.reference }),
       message: t('invoices.send.message'),
-      confirmLabel: t('invoices.markSent'),
+      confirmLabel: t('invoices.send.confirm'),
     });
     if (ok) await runReview('invoices.done.sent', () => api.invoices.send(invoice.id));
   };
@@ -633,44 +633,49 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
         bodyClassName="overflow-auto p-6 bg-surface-container-low"
         headerActions={
           <>
-            {selectedInvoice && selectedInvoice.status === 'Draft' && selectedInvoice.direction === 'outgoing' ? (
-              <ReviewBadge status={selectedInvoice.reviewStatus} />
-            ) : (
-              <StatusBadge status={selectedInvoice?.status || 'Draft'} />
-            )}
-            {selectedInvoice && selectedInvoice.direction === 'outgoing' && selectedInvoice.status === 'Draft'
-              && selectedInvoice.processingStatus !== 'Archived' && (
+            {selectedInvoice && selectedInvoice.direction === 'outgoing' && (
               <>
-                {/* The admin corrects and submits a draft that is not under review (#125, #118). */}
-                {isAdmin && (selectedInvoice.reviewStatus === 'Not submitted' || selectedInvoice.reviewStatus === 'Rejected') && (
+                {/* Admin: validate a draft (no number yet) */}
+                {isAdmin && !selectedInvoice.numero && selectedInvoice.status === 'Draft' && (
                   <>
-                    <Button variant="secondary" size="sm" onClick={() => setEditing(selectedInvoice)} disabled={reviewing}>
+                    <Button variant="secondary" size="sm"
+                      onClick={() => setEditing(selectedInvoice)} disabled={reviewing}>
                       <Pencil className="w-4 h-4" aria-hidden="true" /> {t('invoices.edit')}
                     </Button>
-                    <Button
-                      size="sm"
-                      loading={reviewing}
-                      onClick={() => runReview('invoices.done.submitted', () => api.invoices.submit(selectedInvoice.id))}
-                    >
-                      <Send className="w-4 h-4" aria-hidden="true" /> {t('invoices.submit')}
+                    <Button size="sm" loading={reviewing}
+                      onClick={() => validate(selectedInvoice)}>
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      {t('invoices.validate.action')}
                     </Button>
                   </>
                 )}
-                {/* The accountant decides on a submitted invoice. */}
-                {isAccountant && selectedInvoice.reviewStatus === 'Submitted' && (
-                  <>
-                    <Button variant="secondary" size="sm" onClick={() => setRejecting(selectedInvoice)} disabled={reviewing}>
-                      <XCircle className="w-4 h-4" aria-hidden="true" /> {t('invoices.reject')}
-                    </Button>
-                    <Button size="sm" loading={reviewing} onClick={() => approve(selectedInvoice)}>
-                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> {t('invoices.approve')}
-                    </Button>
-                  </>
+
+                {/* Admin: send a validated invoice */}
+                {isAdmin && selectedInvoice.numero && selectedInvoice.status === 'Draft' && (
+                  <Button size="sm" loading={reviewing}
+                    onClick={() => sendToClient(selectedInvoice)}>
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    {t('invoices.send.action')}
+                  </Button>
                 )}
-                {/* Once approved, the admin marks it sent. */}
-                {isAdmin && selectedInvoice.reviewStatus === 'Approved' && (
-                  <Button size="sm" loading={reviewing} onClick={() => markSent(selectedInvoice)}>
-                    <Send className="w-4 h-4" aria-hidden="true" /> {t('invoices.markSent')}
+
+                {/* Accountant: flag an issued invoice (only if no open flag) */}
+                {isAccountant && selectedInvoice.numero && !selectedInvoice.hasOpenFlag
+                  && selectedInvoice.status !== 'Cancelled' && (
+                  <Button variant="secondary" size="sm"
+                    onClick={() => setFlagging(selectedInvoice)} disabled={reviewing}>
+                    <AlertCircle className="w-4 h-4" aria-hidden="true" />
+                    {t('invoices.flag.action')}
+                  </Button>
+                )}
+
+                {/* Admin: handle the open flag */}
+                {isAdmin && selectedInvoice.hasOpenFlag && (
+                  <Button size="sm" loading={reviewing}
+                    onClick={() => runReview('invoices.done.flagHandled',
+                      () => api.invoices.handleFlag(selectedInvoice.id))}>
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    {t('invoices.handleFlag')}
                   </Button>
                 )}
               </>
@@ -801,19 +806,19 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
       </Dialog>
 
       {isAccountant && (
-        <RejectInvoiceDialog
-          invoice={rejecting}
-          onClose={() => setRejecting(null)}
-          onReject={async (invoice, comment) => {
-            const updated = await api.invoices.reject(invoice.id, comment);
-            setRejecting(null);
+        <FlagInvoiceDialog
+          invoice={flagging}
+          onClose={() => setFlagging(null)}
+          onFlag={async (invoice, comment) => {
+            const updated = await api.invoices.flag(invoice.id, comment);
+            setFlagging(null);
             setSelectedInvoice(updated);
-            showToast(t('invoices.done.rejected', { ref: updated.reference }));
+            showToast(t('invoices.done.flagged', { ref: updated.reference }));
             reload();
+            onInvoiceCreated();
           }}
         />
       )}
-
       {(isAdmin || isAccountant) && (
         <PayInvoiceDialog
           invoice={paying}

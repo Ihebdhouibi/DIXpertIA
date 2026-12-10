@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { invoices as invoicesApi, type InvoiceHistoryEvent } from '../api';
 import { formatDateTime } from '../format';
 import { useT, type MessageKey } from '../i18n';
 import type { Invoice } from '../types';
@@ -8,21 +9,38 @@ import Dialog from './ui/Dialog';
 import { Field, FormAlert, Textarea } from './ui/Field';
 
 /**
- * The accountant's verification of an invoice before it is sent (#118): where
- * it stands, and every submission and decision with its comment.
+ * Invoice review (#265): the admin validates and numbers, the accountant
+ * reviews after issue. This panel shows the history (audit_events) and the
+ * flag dialog for the accountant.
  */
 
-const ACTION_LABEL: Record<Invoice['reviews'][number]['action'], MessageKey> = {
-  submitted: 'invoices.review.submitted',
-  approved: 'invoices.review.approved',
-  rejected: 'invoices.review.rejected',
+const HISTORY_LABEL: Record<string, MessageKey> = {
+  'invoice.created': 'invoices.review.created',
+  'invoice.updated': 'invoices.review.updated',
+  'invoice.validated': 'invoices.review.validated',
+  'invoice.sent': 'invoices.review.sent',
+  'invoice.flagged': 'invoices.review.flagged',
+  'invoice.flag_handled': 'invoices.review.flagHandled',
 };
 
 const when = (iso: string) => (iso ? formatDateTime(iso, { year: false }) : '');
 
 export function InvoiceReviewPanel({ invoice }: { invoice: Invoice }) {
   const t = useT();
-  const lastRejection = [...invoice.reviews].reverse().find((r) => r.action === 'rejected');
+  const [events, setEvents] = useState<InvoiceHistoryEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reload on any change to the invoice
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    invoicesApi
+      .history(invoice.id)
+      .then((rows) => live && setEvents(rows))
+      .catch((e) => live && setError(e instanceof Error ? e.message : 'error'));
+    return () => { live = false; };
+  }, [invoice.id, invoice.status, invoice.reviewStatus, invoice.hasOpenFlag]);
+
   return (
     <section className="rounded-xl border border-outline-variant bg-surface-container-lowest p-5">
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -30,30 +48,30 @@ export function InvoiceReviewPanel({ invoice }: { invoice: Invoice }) {
         <ReviewBadge status={invoice.reviewStatus} />
       </div>
 
-      {/* What the admin has to correct, before anything else. */}
-      {invoice.reviewStatus === 'Rejected' && lastRejection && (
+      {invoice.hasOpenFlag && (
         <div role="note" className="mb-4 rounded-lg border border-danger/25 bg-danger-container px-3 py-2.5 text-sm text-danger">
-          <p className="font-semibold">{t('invoices.review.toCorrect', { actor: lastRejection.actor || t('invoices.review.theAccountant') })}</p>
-          <p className="mt-1 whitespace-pre-line text-on-surface">{lastRejection.comment}</p>
+          <p className="font-semibold">{t('invoices.review.flagOpen')}</p>
+          <p className="mt-1 text-on-surface">{t('invoices.review.flagOpenHint')}</p>
         </div>
       )}
 
-      {invoice.reviews.length === 0 ? (
-        <p className="text-sm text-on-surface-variant">
-          {invoice.numero
-            ? t('invoices.review.numberedBefore')
-            : t('invoices.review.notSubmitted')}
-        </p>
+      {error ? (
+        <p role="alert" className="text-sm text-danger">{error}</p>
+      ) : events === null ? (
+        <p className="text-sm text-on-surface-variant">{t('invoices.review.loading')}</p>
+      ) : events.length === 0 ? (
+        <p className="text-sm text-on-surface-variant">{t('invoices.review.empty')}</p>
       ) : (
         <ol className="flex flex-col gap-3 border-l border-outline-variant pl-4">
-          {invoice.reviews.map((r, i) => (
-            <li key={i} className="text-sm">
-              <p className="font-semibold text-on-surface">{t(ACTION_LABEL[r.action])}</p>
-              <p className="font-mono text-[11px] text-on-surface-variant">
-                {when(r.at)}
-                {r.actor ? ` · ${r.actor}` : ''}
+          {events.map((e) => (
+            <li key={e.id} className="text-sm">
+              <p className="font-semibold text-on-surface">
+                {HISTORY_LABEL[e.action] ? t(HISTORY_LABEL[e.action]) : e.label}
               </p>
-              {r.comment && <p className="mt-1 whitespace-pre-line text-on-surface-variant">{r.comment}</p>}
+              <p className="font-mono text-[11px] text-on-surface-variant">
+                {when(e.occurredAt)} · {e.actorName}
+                {e.actorRole ? ` (${e.actorRole})` : ''}
+              </p>
             </li>
           ))}
         </ol>
@@ -62,15 +80,14 @@ export function InvoiceReviewPanel({ invoice }: { invoice: Invoice }) {
   );
 }
 
-interface RejectInvoiceDialogProps {
+interface FlagInvoiceDialogProps {
   invoice: Invoice | null;
   onClose: () => void;
-  /** Sends the rejection; rejects with the server's message on a refusal. */
-  onReject: (invoice: Invoice, comment: string) => Promise<void>;
+  onFlag: (invoice: Invoice, comment: string) => Promise<void>;
 }
 
-/** The accountant sends an invoice back with what to correct; the comment is mandatory. */
-export function RejectInvoiceDialog({ invoice, onClose, onReject }: RejectInvoiceDialogProps) {
+/** The accountant flags an issued invoice, with a mandatory comment. */
+export function FlagInvoiceDialog({ invoice, onClose, onFlag }: FlagInvoiceDialogProps) {
   const t = useT();
   const [comment, setComment] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -87,15 +104,15 @@ export function RejectInvoiceDialog({ invoice, onClose, onReject }: RejectInvoic
     e.preventDefault();
     if (!invoice) return;
     if (!comment.trim()) {
-      setError(t('invoices.reject.required'));
+      setError(t('invoices.flag.required'));
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      await onReject(invoice, comment.trim());
+      await onFlag(invoice, comment.trim());
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('invoices.reject.failed'));
+      setError(err instanceof Error ? err.message : t('invoices.flag.failed'));
     } finally {
       setSaving(false);
     }
@@ -105,22 +122,22 @@ export function RejectInvoiceDialog({ invoice, onClose, onReject }: RejectInvoic
     <Dialog
       open={invoice !== null}
       onClose={() => { if (!saving) onClose(); }}
-      title={t('invoices.reject.title', { ref: invoice?.reference ?? '' })}
-      description={t('invoices.reject.description')}
+      title={t('invoices.flag.title', { ref: invoice?.reference ?? '' })}
+      description={t('invoices.flag.description')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             {t('invoices.cancel')}
           </Button>
-          <Button variant="danger" type="submit" form="reject-invoice-form" loading={saving}>
-            {t('invoices.reject')}
+          <Button variant="danger" type="submit" form="flag-invoice-form" loading={saving}>
+            {t('invoices.flag.action')}
           </Button>
         </>
       }
     >
-      <form id="reject-invoice-form" onSubmit={submit} className="flex flex-col gap-4" noValidate>
+      <form id="flag-invoice-form" onSubmit={submit} className="flex flex-col gap-4" noValidate>
         {error && <FormAlert>{error}</FormAlert>}
-        <Field label={t('invoices.reject.field')}>
+        <Field label={t('invoices.flag.field')}>
           {({ id }) => (
             <Textarea
               id={id}
@@ -128,7 +145,7 @@ export function RejectInvoiceDialog({ invoice, onClose, onReject }: RejectInvoic
               required
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder={t('invoices.reject.placeholder')}
+              placeholder={t('invoices.flag.placeholder')}
             />
           )}
         </Field>
