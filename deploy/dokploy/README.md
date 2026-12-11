@@ -263,7 +263,7 @@ Without these records in the `dixpertia.tn` zone, Gmail refuses our mail or puts
 
 **The Domain Lockdown record.** Ask Oxahost support for "the MailChannels account id (`auth=`) for the Domain Lockdown record". A wrong id makes MailChannels refuse **all** our mail, so send yourself an invitation right after adding it, and remove the record if it does not arrive.
 
-**After any change**, invite a test user at your own address from production. The activation e-mail must arrive in the inbox, not in spam. To undo a DMARC change, set its previous `p=` value again.
+**After any change**, ask for a password reset on your own account in production: it goes out through the same path as every app e-mail, and creates no account. The reset e-mail must arrive in the inbox, not in spam. To undo a DMARC change, set its previous `p=` value again.
 
 ## Decisions
 

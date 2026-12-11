@@ -18,7 +18,8 @@ What it reports
 ---------------
 - each sending server, with its message count and DMARC, DKIM and SPF results;
 - per day, how many messages passed and failed DKIM;
-- duplicates (the same report downloaded twice) are counted once.
+- duplicates (the same report downloaded twice) are counted once. A report is
+  identified by its sender and its id: an id is unique only per receiver.
 
 The reports come from outside: an XML document with a DOCTYPE, or an archive
 member over 5 MB, is refused rather than parsed.
@@ -43,6 +44,7 @@ import io
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 from pathlib import Path
 
 MAX_XML_BYTES = 5_000_000
@@ -67,9 +69,20 @@ def _documents(path: Path):
         yield data
 
 
+def _refuse_dtd(*_args: object) -> None:
+    raise ValueError("a DOCTYPE in a DMARC report is not expected")
+
+
 def _parse(xml: bytes, name: str) -> ET.Element:
-    if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
-        raise ValueError(f"{name}: a DOCTYPE in a DMARC report is not expected; refused")
+    # A first pass with expat itself, so the DOCTYPE is seen whatever the
+    # encoding (a byte search would miss one in a UTF-16 document).
+    scanner = expat.ParserCreate()
+    scanner.StartDoctypeDeclHandler = _refuse_dtd
+    scanner.EntityDeclHandler = _refuse_dtd
+    try:
+        scanner.Parse(xml, True)
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}; refused") from None
     return ET.fromstring(xml)
 
 
@@ -90,10 +103,13 @@ def main() -> int:
         files += 1
         for xml in _documents(path):
             report = _parse(xml, path.name)
-            report_id = report.findtext("report_metadata/report_id")
-            if report_id in seen_reports:
+            key = (
+                report.findtext("report_metadata/org_name"),
+                report.findtext("report_metadata/report_id"),
+            )
+            if key in seen_reports:
                 continue
-            seen_reports.add(report_id)
+            seen_reports.add(key)
             orgs[report.findtext("report_metadata/org_name")] += 1
             policies[report.findtext("policy_published/p")] += 1
             day = _day(report.findtext("report_metadata/date_range/begin"))
