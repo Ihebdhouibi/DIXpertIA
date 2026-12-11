@@ -237,9 +237,9 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "An invoice is never rejected by the person who created it.",
         "fr": "Une facture n'est jamais rejetée par la personne qui l'a créée."},
     "invoice.due_before_today": {
-        "en": "Invoice {ref} is due {due}, before today's issue date; reject it so the due date can be corrected.",
+        "en": "Invoice {ref} is due {due}, before today's issue date; correct the due date, then validate it.",
         "fr": "La facture {ref} est échue le {due}, avant la date d'émission d'aujourd'hui ; "
-              "rejetez-la pour que l'échéance soit corrigée."},
+              "corrigez l'échéance, puis validez-la."},
     "invoice.already_left_draft": {
         "en": "Invoice {ref} has already left draft.",
         "fr": "La facture {ref} n'est déjà plus un brouillon."},

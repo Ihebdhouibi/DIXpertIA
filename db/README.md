@@ -173,6 +173,7 @@ CREATE POLICY audit_events_invoice_events_read_by_reminders
         AND entity = 'invoice'
         AND action = 'invoice.validated'
     )
+```
 
 ## Business integrity constraints
 
@@ -256,13 +257,6 @@ Every foreign key states its `ON DELETE` explicitly; none are left implicit.
 | `invoice_flags` | `invoices` | RESTRICT | a flag on an invoice is not deletable, not even after handling |
 | `invoice_flags.flagged_by` | `users` | RESTRICT | the accountant who flagged must remain answerable |
 | `invoice_flags.handled_by` | `users` | RESTRICT | whoever handled the flag must remain answerable |
-
-`invoice_flags` is the only table where the FKs are tightened **after** the
-migration that creates it, because `NO ACTION` would already have the same
-practical effect (accounts are deactivated, never deleted — see *Accounts and
-sessions*). Making the intent explicit matters if `DELETE /api/users` is ever
-added: without `RESTRICT`, a delete would silently fail with `NO ACTION` at
-commit time instead of returning a clear error.
 
 The `invoice_items` cascade previously existed in the ORM only, so an ORM
 delete removed the lines while a direct SQL delete was refused - the same

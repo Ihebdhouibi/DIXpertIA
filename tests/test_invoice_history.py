@@ -37,6 +37,31 @@ def history(client, headers, invoice_id):
     return response.json()
 
 
+def test_the_whole_life_of_an_invoice_newest_first(client, admin, accountant, identities, a_client):
+    """Every step of the #265 flow reads in words, newest first."""
+    invoice_id = draft(client, admin, a_client).json()["id"]
+    client.patch(f"/api/invoices/{invoice_id}", headers=admin, json={
+        "date_echeance": "2027-12-31",
+        "items": [{"designation": "Consulting", "quantite": 1, "prix_unitaire": 900, "taux_tva": 19}]})
+    validated = approve(client, identities, invoice_id)
+    client.post(f"/api/invoices/{invoice_id}/send", headers=admin)
+    client.post(f"/api/invoices/{invoice_id}/flag", headers=accountant, json={"comment": "Wrong VAT rate"})
+    client.post(f"/api/invoices/{invoice_id}/handle-flag", headers=admin)
+    client.patch(f"/api/invoices/{invoice_id}/processing-status", headers=accountant,
+                 json={"processing_status": "processed"})
+
+    labels = [e["label"] for e in history(client, accountant, invoice_id)]
+    assert labels == [
+        "Books: Pending to Processed",
+        "Flag handled",
+        "Flagged: Wrong VAT rate",
+        "Sent to the client",
+        f"Validated, numbered {validated['numero']}",
+        "Draft corrected",
+        "Draft created",
+    ]
+
+
 def test_paid_and_cancelled_read_in_words(client, admin, accountant, identities, a_client):
     """The commercial steps of #126 join the history."""
     from datetime import date

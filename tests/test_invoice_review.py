@@ -5,6 +5,8 @@ numbers a draft, then sends it. The accountant reviews it after issue,
 flagging an error with a mandatory comment. An admin can mark the flag as
 handled, and the accountant can flag again afterwards.
 """
+from datetime import date, timedelta
+
 import pytest
 from sqlalchemy import text
 
@@ -87,6 +89,46 @@ def test_a_validated_invoice_cannot_be_edited(client, admin, a_draft, database):
                 {"i": int(a_draft["id"])})
 
 
+
+
+def test_a_draft_cannot_be_sent_before_it_is_validated(client, admin, a_draft, database):
+    """No number, no sending: the API refuses, and so does the database."""
+    response = _act(client, admin, a_draft["id"], "send")
+    assert response.status_code == 409
+    assert response.json().get("code") == "invoice.send_before_validation"
+    with database.connect() as c:
+        with pytest.raises(Exception, match="cannot be sent before it is validated"):
+            c.execute(text("UPDATE invoices SET statut = 'ENVOYEE' WHERE id = :i"),
+                      {"i": int(a_draft["id"])})
+
+
+def test_bookkeeping_starts_when_the_invoice_is_sent(client, admin, identities, a_client):
+    """A draft, even validated, stays out of the books until it is sent."""
+    waiting = draft(client, admin, a_client).json()
+    assert validate(client, admin, waiting["id"]).status_code == 200
+    moved = client.patch(f"/api/invoices/{waiting['id']}/processing-status",
+                         headers=admin, json={"processing_status": "processed"})
+    assert moved.status_code == 409
+    assert "bookkeeping starts when it is sent" in moved.json()["detail"]
+
+    out = sent(client, identities, a_client)
+    booked = client.patch(f"/api/invoices/{out['id']}/processing-status",
+                          headers=admin, json={"processing_status": "processed"})
+    assert booked.status_code == 200
+
+
+def test_an_overdue_draft_is_not_validated(client, admin, a_draft, database):
+    """Validation dates the invoice today; a due date already past would break
+    ck_invoices_dates, so the admin is asked to correct it first."""
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    with database.begin() as c:
+        c.execute(text("ALTER TABLE invoices DISABLE TRIGGER invoice_draft_is_editable"))
+        c.execute(text("UPDATE invoices SET date_emission = :d, date_echeance = :d WHERE id = :i"),
+                  {"d": yesterday, "i": int(a_draft["id"])})
+        c.execute(text("ALTER TABLE invoices ENABLE TRIGGER invoice_draft_is_editable"))
+    response = validate(client, admin, a_draft["id"])
+    assert response.status_code == 409
+    assert response.json().get("code") == "invoice.due_before_today"
 
 
 # =============================================================================
@@ -239,13 +281,33 @@ def test_handle_flag_without_a_flag_is_refused(client, admin, a_sent_invoice):
 
 
 # =============================================================================
-# Authorization matrix for the 3 new routes
+# List filter
+# =============================================================================
+
+def test_the_list_filters_on_open_flags(client, admin, accountant, identities, a_client):
+    """?flagged=true lists only invoices with an open flag; once handled,
+    the invoice leaves the list."""
+    flagged = sent(client, identities, a_client)
+    sent(client, identities, a_client)
+    assert _act(client, accountant, flagged["id"], "flag", comment="Wrong VAT rate").status_code == 200
+
+    queue = client.get("/api/invoices?flagged=true", headers=admin).json()
+    assert [i["id"] for i in queue] == [flagged["id"]]
+    assert queue[0]["hasOpenFlag"] is True
+
+    assert _act(client, admin, flagged["id"], "handle-flag").status_code == 200
+    assert client.get("/api/invoices?flagged=true", headers=admin).json() == []
+
+
+# =============================================================================
+# Authorization matrix for the review routes
 # =============================================================================
 
 @pytest.mark.parametrize("action,allowed_roles", [
     ("validate",     {"admin"}),
     ("flag",         {"accountant"}),
     ("handle-flag",  {"admin"}),
+    ("send",         {"admin"}),
 ])
 def test_authorization_matrix(client, identities, a_sent_invoice,
                               action, allowed_roles):
