@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    func,
     Index,
     Integer,
     Numeric,
@@ -284,6 +285,9 @@ class Invoice(Base):
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
     reviews = relationship("InvoiceReview", back_populates="invoice",
                            order_by="InvoiceReview.created_at")
+    flags = relationship("InvoiceFlag", back_populates="invoice",
+                     order_by="InvoiceFlag.flagged_at.desc()")
+
 
     def displayed_status(self, today: date | None = None) -> "InvoiceStatus":
         """The commercial status as shown: Overdue is derived, never stored (#117).
@@ -462,3 +466,22 @@ class InvoiceItem(Base):
         # view and every PDF render takes this path.
         Index("ix_invoice_items_invoice_id", "invoice_id"),
     )
+
+
+class InvoiceFlag(Base):
+    """A flag raised by the accountant on an issued invoice (#265).
+
+    One row per flag. An invoice can be flagged again after a previous flag
+    was handled. The immutability trigger (see the migration) refuses delete,
+    rewrite, and a second handling.
+    """
+    __tablename__ = "invoice_flags"
+
+    id = Column(Integer, primary_key=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False)
+    comment = Column(Text, nullable=False)
+    flagged_by = Column(String, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    flagged_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    handled_by = Column(String, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    handled_at = Column(DateTime(timezone=True), nullable=True)
+    invoice = relationship("Invoice", back_populates="flags")

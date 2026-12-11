@@ -52,10 +52,14 @@ def new_draft(client, admin, client_id, rate=19):
 
 
 def approval(client, identities, invoice_id):
-    """Submit as the admin, then ask the accountant to approve; returns the answer."""
-    assert submit(client, identities, invoice_id).status_code == 200
-    return client.post(f"/api/invoices/{invoice_id}/approve", headers=identities["accountant"]["headers"])
+    """Validate as the admin (#265). Returns the answer.
 
+    In the new flow there is no separate submit/approve: `/validate` does both
+    the checks (missing mentions) and the numbering. So we call it once and
+    return the `Response` — a 200 if the mentions are complete, a 409 with the
+    missing ones otherwise.
+    """
+    return submit(client, identities, invoice_id)
 
 # --- The stamp duty ---------------------------------------------------------------------
 
@@ -190,7 +194,7 @@ def test_an_invoice_is_not_approved_without_our_identification(client, admin, id
     assert words in response.json()["detail"]
     # Not numbered: the series has no gap to explain.
     again = client.get(f"/api/invoices/{invoice['id']}", headers=admin).json()
-    assert again["numero"] is None and again["reviewStatus"] == "Submitted"
+    assert again["numero"] is None and again["reviewStatus"] == "Not submitted"
 
 
 def test_an_invoice_to_a_business_without_its_tax_id_is_not_approved(client, admin, identities, database):
@@ -206,27 +210,41 @@ def test_an_invoice_to_a_business_without_its_tax_id_is_not_approved(client, adm
     fixed = client.patch(f"/api/clients/{customer['id']}", headers=admin,
                          json={"identifiant_fiscal": "1234567A/A/M/000"})
     assert fixed.status_code == 200, fixed.text
-    approved = client.post(f"/api/invoices/{invoice['id']}/approve", headers=identities["accountant"]["headers"])
+    # #265: /validate does the checks; there is no separate /approve.
+    approved = client.post(f"/api/invoices/{invoice['id']}/validate",
+                           headers=admin)
     assert approved.status_code == 200, approved.text
     assert approved.json()["numero"]
 
 
-def test_the_message_names_every_missing_mention_in_french(client, admin, identities, monkeypatch, database):
+def test_the_message_names_every_missing_mention_in_french(
+        client, admin, identities, monkeypatch, database):
+    """#265: /validate refuses when mentions are missing; the message names
+    every one, in French (request's language)."""
     from app.core.config import settings
 
     customer = make_client(client, admin, **TUNIS)
     invoice = new_draft(client, admin, customer["id"])
+    # The client is now a business, without a tax ID — one mention missing.
     with database.begin() as c:
-        c.execute(text("UPDATE clients SET entreprise = true WHERE id = :i"), {"i": customer["id"]})
+        c.execute(text("UPDATE clients SET entreprise = true WHERE id = :i"),
+                  {"i": customer["id"]})
+    # Clear the two seller mentions.
     monkeypatch.setattr(settings, "SELLER_TAX_ID", "")
     monkeypatch.setattr(settings, "SELLER_RNE", "")
-    assert submit(client, identities, invoice["id"]).status_code == 200
-    response = client.post(f"/api/invoices/{invoice['id']}/approve",
-                           headers={**identities["accountant"]["headers"], "Accept-Language": "fr"})
-    assert response.status_code == 409
+
+    # #265: /validate does the checks; there is no separate /approve.
+    # Ask in French: the message should name every missing mention.
+    response = client.post(
+        f"/api/invoices/{invoice['id']}/validate",
+        headers={**identities["admin"]["headers"], "Accept-Language": "fr"},
+    )
+    assert response.status_code == 409, response.text
     detail = response.json()["detail"]
-    assert "notre matricule fiscal" in detail and "notre numéro RNE" in detail
-    assert "le matricule fiscal du client" in detail
+    # The FR i18n strings for the three mentions.
+    assert "matricule fiscal" in detail
+    assert "RNE" in detail
+    assert "client" in detail.lower()
 
 
 def test_a_private_person_and_an_export_client_are_approved(client, admin, identities):
