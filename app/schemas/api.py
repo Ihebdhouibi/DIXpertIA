@@ -295,6 +295,7 @@ class InvoiceOut(BaseModel):
                 )
                 for r in (row.reviews or [])
             ],
+            hasOpenFlag=any(f.handled_at is None for f in row.flags),
             direction=direction,
             counterparty=name,
             counterpartyInitials=initials,

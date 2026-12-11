@@ -111,7 +111,6 @@ export interface InvoiceItem {
   /** Optional text printed under the description, and unit of the quantity (#194). */
   detail?: string | null;
   unit?: string | null;
-  hasOpenFlag?: boolean;
 }
 
 export interface InvoiceReview {

@@ -156,8 +156,23 @@ def upgrade() -> None:
     op.execute("GRANT SELECT, INSERT, UPDATE ON invoice_flags TO dixpertia_app")
     op.execute("GRANT SELECT ON invoice_flags TO dixpertia_owner")
 
+    op.execute("""
+        CREATE POLICY audit_events_invoice_events_read_by_reminders
+            ON audit_events
+            FOR SELECT TO dixpertia_app
+            USING (
+                nullif(current_setting('app.user_role', true), '') = 'reminders'
+                AND entity = 'invoice'
+                AND action = 'invoice.validated'
+            )
+    """)
+
 
 def downgrade() -> None:
+    op.execute(
+        "DROP POLICY IF EXISTS audit_events_invoice_events_read_by_reminders "
+        "ON audit_events"
+    )
     op.execute("DROP TABLE IF EXISTS invoice_flags CASCADE")
 
     op.execute("DROP FUNCTION IF EXISTS trg_invoice_flag_target()")

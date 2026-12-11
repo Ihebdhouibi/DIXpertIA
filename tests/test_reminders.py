@@ -88,6 +88,48 @@ def test_an_invoice_that_moved_on_is_not_reminded_for_its_old_step(
     assert run(draft_since() + timedelta(days=60)) == [], "a sent invoice is never reminded"
 
 
+def _validated_at(database, invoice_id: int):
+    """Read the invoice.validated timestamp from audit_events."""
+    from sqlalchemy import text
+    with database.connect() as c:
+        return c.execute(text("""
+            SELECT MAX(occurred_at) FROM audit_events
+             WHERE entity = 'invoice'
+               AND entity_id = :eid
+               AND action = 'invoice.validated'
+        """), {"eid": str(invoice_id)}).scalar_one()
+
+
+def test_a_validated_unsent_invoice_reminds_its_creator_after_one_day(
+        run, new_draft, client, identities, database, monkeypatch):
+    """#265: a validated (but not sent) invoice reminds its creator after
+    REMINDER_APPROVED_DAYS. We pin that value to 1 so the test is stable."""
+    from app.core.config import settings
+    from invoice_flow import validate
+    from sqlalchemy import text
+
+    monkeypatch.setattr(settings, "REMINDER_APPROVED_DAYS", 1)
+
+    invoice_id = new_draft()
+
+    # Debug: assert validate succeeded and show the state
+    response = validate(client, identities, invoice_id)
+    assert response.status_code == 200, response.text     # ← clé
+
+    with database.connect() as c:
+        c.execute(text(
+            "SELECT statut, review_status, numero FROM invoices WHERE id = :i"
+        ), {"i": invoice_id}).one()
+
+    since = _validated_at(database, invoice_id)
+    assert since is not None, "no invoice.validated audit event"
+
+    early = run(since + timedelta(days=1) - SECOND)
+    assert early == []
+
+    on_time = run(since + timedelta(days=1))
+    assert {k for k, _ in on_time} == {"reminder_approved"}
+
 # --- Settings, e-mail, and the job's own guarantees ---------------------------
 
 def test_the_delays_come_from_settings(run, new_draft, monkeypatch):

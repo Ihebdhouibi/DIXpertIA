@@ -311,6 +311,7 @@ def list_invoices(
     statut: InvoiceStatus | None = None,
     processing_status: InvoiceProcessingStatus | None = None,
     review_status: InvoiceReviewStatus | None = None,
+    flagged: bool | None = Query(None, description="Only invoices with an open flag"),
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$",
                               description="YYYY-MM: invoices issued in that month"),
     sort: InvoiceSort = Query("-date", description="date | -date | amount | -amount (- = descending)"),
@@ -333,7 +334,8 @@ def list_invoices(
     query = (
         db.query(Invoice)
         .options(selectinload(Invoice.items),
-                 selectinload(Invoice.reviews).selectinload(InvoiceReview.actor))
+                 selectinload(Invoice.reviews).selectinload(InvoiceReview.actor),
+                 selectinload(Invoice.flags),)
         .order_by(column.desc() if descending else column.asc(),
                   Invoice.id.desc() if descending else Invoice.id.asc())
     )
@@ -355,6 +357,13 @@ def list_invoices(
         query = query.filter(Invoice.processing_status == processing_status)
     if review_status is not None:
         query = query.filter(Invoice.review_status == review_status)
+    if flagged:
+        query = query.filter(
+            Invoice.id.in_(
+                db.query(InvoiceFlag.invoice_id)
+                  .filter(InvoiceFlag.handled_at.is_(None))
+            )
+        )
     if month is not None:
         start = date(int(month[:4]), int(month[5:]), 1)
         end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
@@ -752,8 +761,7 @@ def flag_invoice(
     if invoice.numero is None:
         raise ApiError(409, "invoice.cannot_flag_unvalidated", ref=invoice.reference)
     if invoice.statut == InvoiceStatus.ANNULEE:
-        raise ApiError(409, "invoice.not_cancellable", ref=invoice.reference,
-                       status=status_word(invoice.statut))
+        raise ApiError(409, "invoice.cannot_flag_cancelled", ref=invoice.reference)
 
     open_flag = db.query(InvoiceFlag).filter(
         InvoiceFlag.invoice_id == invoice.id,
@@ -762,9 +770,12 @@ def flag_invoice(
     if open_flag:
         raise ApiError(409, "invoice.already_flagged", ref=invoice.reference)
 
+    comment = payload.comment.strip()
+    if not comment:
+        raise ApiError(422, "invoice.flag_comment_blank")
     db.add(InvoiceFlag(
         invoice_id=invoice.id,
-        comment=payload.comment,
+        comment=comment,
         flagged_by=current_user.id,
     ))
     record_event(db, "invoice.flagged", "invoice", invoice.id,
@@ -924,6 +935,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     invoice = db.get(Invoice, invoice_id, options=[
         selectinload(Invoice.items),
         selectinload(Invoice.reviews).selectinload(InvoiceReview.actor),
+        selectinload(Invoice.flags),
     ])
     if not invoice:
         raise ApiError(404, "invoice.not_found")
@@ -963,6 +975,16 @@ def _history_label(event: AuditEvent) -> str:
             return t(key) if value and key in CATALOG else (value or "?")
         return t("history.books", from_=label(before.get("processing_status")),
                  to=label(after.get("processing_status")))
+    if event.action == "invoice.validated":
+        number = after.get("numero")
+        return t("history.validated_numbered", number=number) if number else t("history.validated")
+
+    if event.action == "invoice.flagged":
+        comment = after.get("comment")
+        return t("history.flagged_reason", comment=comment) if comment else t("history.flagged")
+
+    if event.action == "invoice.flag_handled":
+        return t("history.flag_handled")
     return event.action
 
 

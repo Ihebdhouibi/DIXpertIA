@@ -116,6 +116,7 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
   const [commercial, setCommercial] = useState<'All' | CommercialStatus>('All');
   const [processing, setProcessing] = useState<'All' | ProcessingStatus>('All');
   const [review, setReview] = useState<'All' | ReviewStatus>('All');
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: true }]);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -152,6 +153,8 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
         statut: commercial === 'All' ? undefined : COMMERCIAL_TO_API[commercial],
         processing_status: processing === 'All' ? undefined : PROCESSING_TO_API[processing],
         review_status: review === 'All' ? undefined : REVIEW_TO_API[review],
+        flagged: flaggedOnly || undefined,
+
       })
       .then(({ rows: page, total: count }) => {
         if (cancelled) return;
@@ -633,6 +636,13 @@ export default function InvoicesView({ clients, onInvoiceCreated, userRole }: In
         bodyClassName="overflow-auto p-6 bg-surface-container-low"
         headerActions={
           <>
+            {selectedInvoice && (
+                selectedInvoice.direction === 'outgoing'
+                  && selectedInvoice.status === 'Draft'
+                  && selectedInvoice.reviewStatus
+                  ? <ReviewBadge status={selectedInvoice.reviewStatus} />
+                  : <StatusBadge status={selectedInvoice?.status || 'Draft'} />
+              )}
             {selectedInvoice && selectedInvoice.direction === 'outgoing' && (
               <>
                 {/* Admin: validate a draft (no number yet) */}

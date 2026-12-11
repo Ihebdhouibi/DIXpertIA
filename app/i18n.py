@@ -205,6 +205,13 @@ CATALOG: dict[str, dict[str, str]] = {
     "invoice.not_flagged": {
         "en": "Invoice {ref} has no open flag to handle.",
         "fr": "La facture {ref} n'a pas de signalement ouvert à traiter."},
+    "invoice.flag_comment_blank": {
+        "en": "The comment cannot be empty.",
+        "fr": "Le commentaire ne peut pas être vide."},
+    "invoice.cannot_flag_cancelled": {
+        "en": "Invoice {ref} is cancelled and cannot be flagged.",
+        "fr": "La facture {ref} est annulée et ne peut pas être signalée.",
+    },
     "invoice.under_review": {
         "en": "Invoice {ref} is under review and cannot be edited.",
         "fr": "La facture {ref} est en cours de vérification et ne peut pas être modifiée."},
@@ -483,8 +490,6 @@ CATALOG: dict[str, dict[str, str]] = {
     "history.books": {"en": "Books: {from_} to {to}", "fr": "Comptabilité : {from_} vers {to}"},
     "history.unknown_actor": {"en": "Unknown", "fr": "Inconnu"},
     # #265: history entries for the new flow
-    "history.validated": {"en": "Validated and numbered {number}", "fr": "Validée et numérotée {number}"},
-    "history.flagged": {"en": "Flagged: {comment}", "fr": "Signalée : {comment}"},
     "history.flag_handled": {"en": "Flag handled", "fr": "Signalement traité"},
     "processing.pending": {"en": "Pending", "fr": "À traiter"},
     "processing.processed": {"en": "Processed", "fr": "Comptabilisée"},
@@ -682,6 +687,11 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "You receive this email because you are an administrator.",
         "fr": "Vous recevez cet e-mail car vous êtes administrateur."
     },
+    #history
+    "history.validated": {"en": "Validated", "fr": "Validée"},
+    "history.validated_numbered": {"en": "Validated, numbered {number}", "fr": "Validée, numérotée {number}"},
+    "history.flagged": {"en": "Flagged", "fr": "Signalée"},
+    "history.flagged_reason": {"en": "Flagged: {comment}", "fr": "Signalée : {comment}"},
 }
 
 

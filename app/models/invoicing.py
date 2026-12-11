@@ -285,6 +285,9 @@ class Invoice(Base):
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
     reviews = relationship("InvoiceReview", back_populates="invoice",
                            order_by="InvoiceReview.created_at")
+    flags = relationship("InvoiceFlag", back_populates="invoice",
+                     order_by="InvoiceFlag.flagged_at.desc()")
+
 
     def displayed_status(self, today: date | None = None) -> "InvoiceStatus":
         """The commercial status as shown: Overdue is derived, never stored (#117).
@@ -481,3 +484,4 @@ class InvoiceFlag(Base):
     flagged_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     handled_by = Column(String, ForeignKey("users.id"), nullable=True)
     handled_at = Column(DateTime(timezone=True), nullable=True)
+    invoice = relationship("Invoice", back_populates="flags")

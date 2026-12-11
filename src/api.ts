@@ -351,7 +351,7 @@ export const invoices = {
       Object.entries(params).map(([k, v]) => [k, String(v)]),
     )}`),
   /** One page for the invoice workspace, with the server's total (#113). */
-  page: (params: Record<string, string | number | undefined>) =>
+  page: (params: Record<string, string | number | boolean | undefined>) =>
     requestPage<Invoice>(`/api/invoices?${new URLSearchParams(
       Object.entries(params)
         .filter(([, v]) => v !== undefined && v !== '')
