@@ -18,6 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -306,10 +307,20 @@ class Invoice(Base):
         """
         return self.numero or f"BR-{self.id:04d}"
 
-    @property
+    @hybrid_property
     def amount_due(self) -> Decimal:
-        """What the client pays: the total including VAT, plus the stamp duty (#189)."""
+        """What the client pays: the total including VAT, plus the stamp duty (#189).
+
+        Also a SQL expression (Invoice.amount_due), so the invoice list's sort
+        and the dashboard's sums use this one definition (#255). Not turnover:
+        the accounting totals stay on montant_ttc.
+        """
         return Decimal(self.montant_ttc or 0) + Decimal(self.droit_timbre or 0)
+
+    @amount_due.expression
+    def amount_due(cls):
+        # Both columns are NOT NULL, so no COALESCE.
+        return cls.montant_ttc + cls.droit_timbre
 
     __table_args__ = (
         CheckConstraint("montant_ht >= 0 AND montant_ttc >= montant_ht",

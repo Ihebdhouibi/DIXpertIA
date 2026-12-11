@@ -223,10 +223,11 @@ def test_the_dashboard_keeps_each_currency_apart(client, admin, one_of_each):
     figures = client.get("/api/dashboard/summary", headers=admin).json()["invoices"]
     clients = figures["clients"]
     assert clients["count"] == 2
-    assert clients["amounts"] == [{"currency": "TND", "amount": pytest.approx(2380)},
+    # The amount due (#255): 2 380 TTC plus 1 TND of stamp duty; none in USD.
+    assert clients["amounts"] == [{"currency": "TND", "amount": pytest.approx(2381)},
                                   {"currency": "USD", "amount": pytest.approx(2000)}]
-    # `amount` is the TND part only: never 4 380.
-    assert clients["amount"] == pytest.approx(2380)
+    # `amount` is the TND part only: never 4 381.
+    assert clients["amount"] == pytest.approx(2381)
     sent = {s["status"]: s for s in figures["byStatus"]}["Sent"]
     assert {a["currency"] for a in sent["amounts"]} == {"TND", "USD"}
 
