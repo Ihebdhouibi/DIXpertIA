@@ -313,3 +313,8 @@ class ProcessingStatusUpdate(BaseModel):
     """
 
     processing_status: InvoiceProcessingStatus
+
+
+class InvoiceFlagRequest(BaseModel):
+    """Payload to flag an issued invoice (#265)."""
+    comment: str = Field(..., min_length=1, description="Reason for flagging, mandatory.")

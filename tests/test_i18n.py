@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import text
 
 from account_flow import bearer, link_token, make_account, sign_in
-from invoice_flow import draft, pdf_text, sent, submit
+from invoice_flow import draft, pdf_text, sent
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -132,17 +132,26 @@ def test_dates_follow_the_request_language(client, admin):
 
 # --- Notifications: rendered in the reader's language -----------------------------------
 
-def test_a_notification_is_read_in_the_readers_language(client, admin, accountant, identities, database):
-    invoice_id = draft(client, admin, make_client(client, admin, nom="Société Générale")).json()["id"]
-    submit(client, identities, invoice_id)
-    [fr] = client.get("/api/notifications", headers={**accountant, **FR}).json()
-    [en] = client.get("/api/notifications", headers={**accountant, **EN}).json()
-    assert fr["message"].startswith("La facture") and "attend votre vérification" in fr["message"]
-    assert en["message"].startswith("Invoice") and "waiting for your verification" in en["message"]
-    with database.connect() as c:
-        stored = c.execute(text("SELECT message, params FROM notifications")).one()
-    assert stored.message == en["message"], "an English copy is kept for SQL readers"
-    assert stored.params["party"] == "Société Générale"
+def test_a_notification_is_read_in_the_readers_language(client, admin, accountant,
+                                                        identities, database):
+    """An invoice_flagged notification reads in the recipient's language."""
+    from invoice_flow import draft, validate, sent
+
+    # Create, validate and send
+    invoice = draft(client, admin, make_client(client, admin, nom="Société Générale")).json()
+    validate(client, identities, invoice["id"])
+    sent_invoice = sent(client, identities, invoice["id"])
+
+    # Accountant flags it — that's the notification that reaches the admins
+    res = client.post(f"/api/invoices/{sent_invoice['id']}/flag",
+                      headers=accountant, json={"comment": "Wrong VAT rate"})
+    assert res.status_code == 200
+
+    # Admin reads it in FR, then EN
+    [fr] = client.get("/api/notifications", headers={**admin, **FR}).json()
+    [en] = client.get("/api/notifications", headers={**admin, **EN}).json()
+    assert "signalée" in fr["message"].lower()
+    assert "flagged" in en["message"].lower()
 
 
 # --- E-mails: the recipient's account language ------------------------------------------

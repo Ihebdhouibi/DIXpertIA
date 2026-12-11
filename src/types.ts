@@ -101,6 +101,15 @@ export interface Client {
   entreprise?: boolean;
 }
 
+export interface InvoiceFlag {
+  id: number;
+  comment: string;
+  flaggedBy: string;
+  flaggedAt: string;
+  handledBy: string | null;
+  handledAt: string | null;
+}
+
 export interface InvoiceItem {
   description: string;
   qty: number;
@@ -169,4 +178,6 @@ export interface Invoice {
   /** Submissions and decisions, oldest first; a rejection carries its comment. */
   reviews: InvoiceReview[];
   items: InvoiceItem[];
+  hasOpenFlag?: boolean;
+
 }

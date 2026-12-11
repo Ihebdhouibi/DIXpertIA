@@ -125,9 +125,9 @@ ROUTES = [
     ("PATCH", "/api/invoices/1", ADMIN_ONLY),
     # Verification before sending (#118): the admin submits and sends, the
     # accountant approves or rejects.
-    ("POST", "/api/invoices/1/submit", ADMIN_ONLY),
-    ("POST", "/api/invoices/1/approve", ACCOUNTANT_ONLY),
-    ("POST", "/api/invoices/1/reject", ACCOUNTANT_ONLY),
+    ("POST", "/api/invoices/1/validate", ADMIN_ONLY),
+    ("POST", "/api/invoices/1/flag", ACCOUNTANT_ONLY),
+    ("POST", "/api/invoices/1/handle-flag", ADMIN_ONLY),
     ("POST", "/api/invoices/1/send", ADMIN_ONLY),
     # Paid and cancelled (#126): paying is bookkeeping, cancelling is the admin's.
     ("POST", "/api/invoices/1/pay", BOOKKEEPING),

@@ -65,7 +65,9 @@ PostgreSQL **17.x**. The audit in `docs/technical-audit/` was performed against
 
 Policies are applied by the `2f4f3ed01359` migration to `payslips`,
 `leave_requests`, `invoices`, `invoice_items`, `clients`, `team_members` and
-`devices`. Verify them at any time with:
+`devices`, and by the `0b81b058cead` migration (#265) to `invoice_flags`
+(plus a scoped policy on `audit_events`, described below). Verify them at any
+time with:
 
 ```bash
 python db/verify_rls.py
@@ -139,6 +141,39 @@ the owner.
 
 `seed_users.py` connects as the owner too: there is no signed-in admin to
 create the first one.
+
+---
+
+### `invoice_flags` (#265)
+
+Flags raised by the accountant on issued invoices live in their own table,
+not in `invoices.review_status`. `validate` (formerly submit+approve) no
+longer writes to `invoice_reviews`: the two moments live in `audit_events`
+(validation) and `invoice_flags` (flag) respectively, and `invoice_reviews`
+stays readable for historical data only.
+
+The `invoice_flags` table has two policies, mirroring `invoice_reviews`:
+
+- `invoice_flags_owner_all` — `dixpertia_owner` reads and writes every row.
+- `invoice_flags_billing` — `dixpertia_app` reads and writes when
+  `app.user_role IN ('admin', 'accountant')`; an employee sees nothing.
+
+A third policy, **on `audit_events`**, lets the reminder job (role
+`reminders`) read `invoice.validated` events — the "approved but not sent"
+reminder used to read `invoice_reviews`, whose policy for that role was added
+in `7c1e5a9d2b40`. The moment now lives in `audit_events`, so the read has to
+be allowed there too, or the reminder silently never fires:
+
+```sql
+CREATE POLICY audit_events_invoice_events_read_by_reminders
+    ON audit_events
+    FOR SELECT TO dixpertia_app
+    USING (
+        nullif(current_setting('app.user_role', true), '') = 'reminders'
+        AND entity = 'invoice'
+        AND action = 'invoice.validated'
+    )
+```
 
 ## Business integrity constraints
 
@@ -219,6 +254,9 @@ Every foreign key states its `ON DELETE` explicitly; none are left implicit.
 | `invoices` | `clients` | RESTRICT | a client with invoices is not deletable |
 | `invoices.cree_par_id` | `users` | RESTRICT | authorship of an issued invoice survives |
 | `invoice_items` | `invoices` | CASCADE | lines belong to their invoice |
+| `invoice_flags` | `invoices` | RESTRICT | a flag on an invoice is not deletable, not even after handling |
+| `invoice_flags.flagged_by` | `users` | RESTRICT | the accountant who flagged must remain answerable |
+| `invoice_flags.handled_by` | `users` | RESTRICT | whoever handled the flag must remain answerable |
 
 The `invoice_items` cascade previously existed in the ORM only, so an ORM
 delete removed the lines while a direct SQL delete was refused - the same

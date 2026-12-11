@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from invoice_flow import draft, numbered, sent, submit
+from invoice_flow import draft, numbered, sent
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -120,11 +120,6 @@ def test_only_the_admin_cancels(client, admin, accountant, a_client):
     assert cancel(client, accountant, invoice_id).status_code == 403
 
 
-def test_an_invoice_under_verification_cannot_be_cancelled(client, admin, identities, a_client):
-    invoice_id = draft(client, admin, a_client).json()["id"]
-    submit(client, identities, invoice_id)
-    refused = cancel(client, admin, invoice_id)
-    assert refused.status_code == 409 and "verification" in refused.json()["detail"]
 
 
 def test_a_numbered_invoice_keeps_its_number_and_the_accountant_is_told(

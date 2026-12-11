@@ -7,8 +7,7 @@ and again every such period while the invoice stays there:
     a draft, never submitted     since its creation      -> its creator
     submitted, not reviewed      since the submission    -> every accountant
     rejected, not corrected      since the rejection     -> its creator
-    approved, not sent           since the approval      -> its creator
-
+    validated, not sent          since the validation    -> its creator
 Reminders are notifications (#116), and also e-mails when SMTP is configured.
 One per period at most: a run that finds a reminder already written for the
 current period writes nothing, so the job may run as often as it likes, and a
@@ -85,13 +84,40 @@ class Reminder:
     # The facts of the reminder (#135): rendered in each reader's language.
     params: dict
 
+def _validated_at_map(db: Session, invoice_ids: list[int]) -> dict[int, datetime]:
+    """#265: {invoice_id: MAX(occurred_at)} for the `invoice.validated` events.
 
-def _since(invoice: Invoice, step: Step) -> datetime | None:
+    One query for the whole page of invoices. entity_id is stored as text
+    (audit_events also holds user ids, leave ids, etc.), so we filter by IN
+    and cast in Python — no cast in SQL, no ANY() quirks.
+    """
+    if not invoice_ids:
+        return {}
+    placeholders = ",".join(f":id{i}" for i in range(len(invoice_ids)))
+    params = {f"id{i}": str(iid) for i, iid in enumerate(invoice_ids)}
+    rows = db.execute(text(f"""
+        SELECT entity_id, MAX(occurred_at) AS validated_at
+          FROM audit_events
+         WHERE entity = 'invoice'
+           AND action = 'invoice.validated'
+           AND entity_id IN ({placeholders})
+         GROUP BY entity_id
+    """), params).all()
+    log.debug("_validated_at_map: %d rows for %d invoice_ids",
+              len(rows), len(invoice_ids))
+    return {int(iid): vat for iid, vat in rows}
+
+
+def _since(invoice: Invoice, step: Step,
+           validated_at: dict[int, datetime]) -> datetime | None:
     """When the invoice entered its current step."""
     if step.started_by is None:
-        # A draft has no creation time, only its creation date (date_emission
-        # until approval, #118): it counts from the start of that day, in UTC.
+        # A draft counts from the start of its creation day, in UTC.
         return datetime.combine(invoice.date_emission, time.min, tzinfo=timezone.utc)
+    if step.started_by == InvoiceReviewAction.APPROVED:
+        # #265: validate() no longer writes to invoice_reviews. The moment
+        # lives in audit_events, pre-loaded by _validated_at_map().
+        return validated_at.get(invoice.id)
     times = [r.created_at for r in invoice.reviews if r.action == step.started_by]
     return max(times) if times else None
 
@@ -118,13 +144,17 @@ def send_due_reminders(db: Session, now: datetime) -> list[Reminder]:
         )
         .all()
     )
+    # #265: validate() no longer writes to invoice_reviews. One query for
+    # the whole page of validated timestamps.
+    validated_at = _validated_at_map(db, [inv.id for inv in invoices])
+
     accountants = users_with_role(db, "accountant")
     active = {u for (u,) in db.query(User.id).filter(User.isActive.is_(True))}
 
     written: list[Reminder] = []
     for invoice in invoices:
         step = steps.get(invoice.review_status)
-        since = _since(invoice, step) if step else None
+        since = _since(invoice, step, validated_at) if step else None
         if since is None:
             continue
         delay = timedelta(days=step.delay_days)

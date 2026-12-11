@@ -10,7 +10,7 @@ import os
 import pytest
 from sqlalchemy import create_engine, text
 
-from invoice_flow import approve, draft, submit
+from invoice_flow import approve, draft
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -38,26 +38,26 @@ def history(client, headers, invoice_id):
 
 
 def test_the_whole_life_of_an_invoice_newest_first(client, admin, accountant, identities, a_client):
+    """Every step of the #265 flow reads in words, newest first."""
     invoice_id = draft(client, admin, a_client).json()["id"]
-    submit(client, identities, invoice_id)
-    client.post(f"/api/invoices/{invoice_id}/reject", headers=accountant, json={"comment": "Wrong VAT rate"})
     client.patch(f"/api/invoices/{invoice_id}", headers=admin, json={
         "date_echeance": "2027-12-31",
         "items": [{"designation": "Consulting", "quantite": 1, "prix_unitaire": 900, "taux_tva": 19}]})
-    approved = approve(client, identities, invoice_id)
+    validated = approve(client, identities, invoice_id)
     client.post(f"/api/invoices/{invoice_id}/send", headers=admin)
+    client.post(f"/api/invoices/{invoice_id}/flag", headers=accountant, json={"comment": "Wrong VAT rate"})
+    client.post(f"/api/invoices/{invoice_id}/handle-flag", headers=admin)
     client.patch(f"/api/invoices/{invoice_id}/processing-status", headers=accountant,
                  json={"processing_status": "processed"})
 
     labels = [e["label"] for e in history(client, accountant, invoice_id)]
     assert labels == [
         "Books: Pending to Processed",
+        "Flag handled",
+        "Flagged: Wrong VAT rate",
         "Sent to the client",
-        f"Approved, numbered {approved['numero']}",
-        "Submitted for verification",
+        f"Validated, numbered {validated['numero']}",
         "Draft corrected",
-        "Rejected: Wrong VAT rate",
-        "Submitted for verification",
         "Draft created",
     ]
 
@@ -83,7 +83,7 @@ def test_each_step_names_who_did_it(client, admin, accountant, identities, a_cli
     approve(client, identities, invoice_id)
     steps = {e["action"]: (e["actorName"], e["actorRole"]) for e in history(client, admin, invoice_id)}
     assert steps["invoice.created"] == ("Test admin", "admin")
-    assert steps["invoice.approved"] == ("Test accountant", "accountant")
+    assert steps["invoice.validated"] == ("Test admin", "admin")
 
 
 def test_only_this_invoices_events(client, admin, a_client):

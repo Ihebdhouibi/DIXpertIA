@@ -189,6 +189,29 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "Invoice {ref} is no longer a draft and cannot be edited; correct it with a new document.",
         "fr": "La facture {ref} n'est plus un brouillon et ne peut plus être modifiée ; "
               "corrigez-la par un nouveau document."},
+    # #265: admin validation and post-issue flag
+    "invoice.already_validated": {
+        "en": "Invoice {ref} is already validated and numbered.",
+        "fr": "La facture {ref} est déjà validée et numérotée."},
+    "invoice.send_before_validation": {
+        "en": "Invoice {ref} must be validated and numbered before it is sent.",
+        "fr": "La facture {ref} doit être validée et numérotée avant d'être envoyée."},
+    "invoice.cannot_flag_unvalidated": {
+        "en": "Invoice {ref} is not yet validated and cannot be flagged.",
+        "fr": "La facture {ref} n'est pas encore validée et ne peut pas être signalée."},
+    "invoice.already_flagged": {
+        "en": "Invoice {ref} already has an open flag; handle it first.",
+        "fr": "La facture {ref} a déjà un signalement ouvert ; traitez-le d'abord."},
+    "invoice.not_flagged": {
+        "en": "Invoice {ref} has no open flag to handle.",
+        "fr": "La facture {ref} n'a pas de signalement ouvert à traiter."},
+    "invoice.flag_comment_blank": {
+        "en": "The comment cannot be empty.",
+        "fr": "Le commentaire ne peut pas être vide."},
+    "invoice.cannot_flag_cancelled": {
+        "en": "Invoice {ref} is cancelled and cannot be flagged.",
+        "fr": "La facture {ref} est annulée et ne peut pas être signalée.",
+    },
     "invoice.under_review": {
         "en": "Invoice {ref} is under review and cannot be edited.",
         "fr": "La facture {ref} est en cours de vérification et ne peut pas être modifiée."},
@@ -214,9 +237,9 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "An invoice is never rejected by the person who created it.",
         "fr": "Une facture n'est jamais rejetée par la personne qui l'a créée."},
     "invoice.due_before_today": {
-        "en": "Invoice {ref} is due {due}, before today's issue date; reject it so the due date can be corrected.",
+        "en": "Invoice {ref} is due {due}, before today's issue date; correct the due date, then validate it.",
         "fr": "La facture {ref} est échue le {due}, avant la date d'émission d'aujourd'hui ; "
-              "rejetez-la pour que l'échéance soit corrigée."},
+              "corrigez l'échéance, puis validez-la."},
     "invoice.already_left_draft": {
         "en": "Invoice {ref} has already left draft.",
         "fr": "La facture {ref} n'est déjà plus un brouillon."},
@@ -284,18 +307,20 @@ CATALOG: dict[str, dict[str, str]] = {
     "db.number_is_final": {
         "en": "Invoice {0} already has its legal number; it cannot change.",
         "fr": "La facture {0} a déjà son numéro légal ; il ne peut pas changer."},
+    # #265: "only once validated" instead of "only when the accountant approves"
     "db.number_on_approval": {
-        "en": "Draft {0} gets its legal number only when the accountant approves it.",
-        "fr": "Le brouillon {0} ne reçoit son numéro légal qu'à l'approbation du comptable."},
+        "en": "Draft {0} gets its legal number only once validated.",
+        "fr": "Le brouillon {0} ne reçoit son numéro légal qu'une fois validé."},
     "db.review_closed": {
         "en": "Invoice {0} is no longer a draft; its review is closed.",
         "fr": "La facture {0} n'est plus un brouillon ; sa vérification est close."},
     "db.review_transition": {
         "en": "Invoice {0} cannot go from {1} to {2} in review.",
         "fr": "La facture {0} ne peut pas passer de « {1} » à « {2} » en vérification."},
+    # #265: "before it is validated" instead of "before the accountant approves"
     "db.send_before_approval": {
-        "en": "Invoice {0} cannot be sent before the accountant approves it.",
-        "fr": "La facture {0} ne peut pas être envoyée avant l'approbation du comptable."},
+        "en": "Invoice {0} cannot be sent before it is validated.",
+        "fr": "La facture {0} ne peut pas être envoyée avant d'être validée."},
     "db.books_after_sending": {
         "en": "Invoice {0} is still a draft; bookkeeping starts when it is sent.",
         "fr": "La facture {0} est encore un brouillon ; la comptabilisation commence à son envoi."},
@@ -397,6 +422,20 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "An employee cannot validate their own leave request.",
         "fr": "Un employé ne peut pas valider sa propre demande de congé."},
 
+    # #265: invoice_flags immutability
+    "db.flag_not_deletable": {
+        "en": "An invoice flag cannot be deleted.",
+        "fr": "Un signalement de facture ne peut pas être supprimé."},
+    "db.flag_handled_twice": {
+        "en": "An invoice flag cannot be handled twice.",
+        "fr": "Un signalement de facture ne peut pas être traité deux fois."},
+    "db.flag_only_handled_fields": {
+        "en": "Only handled_by and handled_at can be updated on an invoice flag.",
+        "fr": "Seuls handled_by et handled_at peuvent être modifiés sur un signalement de facture."},
+    "db.flag_needs_a_numbered_outgoing": {
+        "en": "Invoice {0} cannot be flagged: it must be a numbered client invoice, not cancelled.",
+        "fr": "La facture {0} ne peut pas être signalée : elle doit être une facture client numérotée, non annulée.",
+    },
     # Notifications, rendered from their kind and parameters
     "notification.contact_request": {
         "en": "New enquiry from {name} about {topic_label}.",
@@ -414,6 +453,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "Invoice {ref} for {party} was cancelled: {reason}. It needs a credit note in the books.",
         "fr": "La facture {ref} pour {party} a été annulée : {reason}. Elle doit être compensée par un avoir "
               "en comptabilité."},
+    # #265: the accountant flags an issued invoice, admins are notified
+    "notification.invoice_flagged": {
+        "en": "Invoice {ref} for {party} was flagged by the accountant: {comment}",
+        "fr": "La facture {ref} pour {party} a été signalée par le comptable : {comment}"},
     "notification.reminder_draft": {
         "en": "Invoice {ref} for {party} has been a draft for {span}. Submit it to the accountant when it is ready.",
         "fr": "La facture {ref} pour {party} est un brouillon depuis {span}. Soumettez-la au comptable "
@@ -446,6 +489,8 @@ CATALOG: dict[str, dict[str, str]] = {
     "history.cancelled_because": {"en": "Cancelled: {reason}", "fr": "Annulée : {reason}"},
     "history.books": {"en": "Books: {from_} to {to}", "fr": "Comptabilité : {from_} vers {to}"},
     "history.unknown_actor": {"en": "Unknown", "fr": "Inconnu"},
+    # #265: history entries for the new flow
+    "history.flag_handled": {"en": "Flag handled", "fr": "Signalement traité"},
     "processing.pending": {"en": "Pending", "fr": "À traiter"},
     "processing.processed": {"en": "Processed", "fr": "Comptabilisée"},
     "processing.completed": {"en": "Completed", "fr": "Rapprochée"},
@@ -642,6 +687,11 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "You receive this email because you are an administrator.",
         "fr": "Vous recevez cet e-mail car vous êtes administrateur."
     },
+    #history
+    "history.validated": {"en": "Validated", "fr": "Validée"},
+    "history.validated_numbered": {"en": "Validated, numbered {number}", "fr": "Validée, numérotée {number}"},
+    "history.flagged": {"en": "Flagged", "fr": "Signalée"},
+    "history.flagged_reason": {"en": "Flagged: {comment}", "fr": "Signalée : {comment}"},
 }
 
 
@@ -752,7 +802,7 @@ def format_amount(value: Decimal | float | int, locale: str | None = None) -> st
     if loc == "fr":
         # A no-break space between thousands. Not the narrow one (U+202F)
         # French typography prefers: neither PDF font has that glyph (#81).
-        text = text.replace(",", " ").replace(".", ",")
+        text = text.replace(",", "\u00a0").replace(".", ",")
     return f"{text} TND"
 
 
@@ -765,10 +815,14 @@ _DB_FORMATS = {
     "invoice number % breaks the % series: % was expected": "db.number_breaks_named_series",
     "invoice number % breaks the series: % was expected": "db.number_breaks_series",
     "invoice % already has its legal number; it cannot change": "db.number_is_final",
+    # #265: two forms kept for compatibility while old data/triggers remain
     "draft % gets its legal number only when the accountant approves it": "db.number_on_approval",
+    "draft % gets its legal number only once validated": "db.number_on_approval",
     "invoice % is no longer a draft; its review is closed": "db.review_closed",
     "invoice % cannot go from % to % in review": "db.review_transition",
+    # #265: two forms kept for compatibility
     "invoice % cannot be sent before the accountant approves it": "db.send_before_approval",
+    "invoice % cannot be sent before it is validated": "db.send_before_approval",
     "invoice % is still a draft; bookkeeping starts when it is sent": "db.books_after_sending",
     "invoice % is under review or no longer a draft and cannot be edited": "db.not_editable_in_review",
     "invoice % is no longer a draft and cannot be edited; correct it with a new document": "db.not_editable",
@@ -811,6 +865,13 @@ _DB_FORMATS = {
     "mfa: only the account itself can enrol": "db.mfa_self_only",
     "mfa: only the account itself can renew its codes": "db.mfa_self_only",
     "mfa: only the account itself or the admin": "db.mfa_self_or_admin",
+    # #265: invoice_flags immutability
+    "An invoice flag cannot be deleted.": "db.flag_not_deletable",
+    "An invoice flag cannot be handled twice.": "db.flag_handled_twice",
+    "Only handled_by and handled_at can be updated on an invoice flag.": "db.flag_only_handled_fields",
+    # #265: a flag only on a numbered, non-cancelled, outgoing invoice
+    "invoice % cannot be flagged: it must be a numbered client invoice, "
+    "not cancelled": "db.flag_needs_a_numbered_outgoing",
 }
 
 

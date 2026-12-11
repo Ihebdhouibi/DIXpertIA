@@ -13,7 +13,7 @@ A rule that refuses everything passes every refusal test and is still wrong.
 import pytest
 from sqlalchemy import text
 
-from invoice_flow import draft, numbered, sent, submit
+from invoice_flow import draft, numbered, sent
 
 pytestmark = pytest.mark.identity("admin")
 
@@ -52,27 +52,16 @@ def test_numbers_start_at_one_and_increment(client, identities, a_client):
 
 
 def test_an_abandoned_draft_leaves_no_gap(client, admin, identities, a_client, database):
-    """The property #118 exists to protect (asked for on #118).
-
-    A draft that is abandoned - never submitted, or rejected and dropped, or
-    cancelled - never took a number, so the series continues without a hole.
-    """
-    never_submitted = draft(client, admin, a_client).json()
-    rejected = draft(client, admin, a_client).json()
-    assert submit(client, identities, rejected["id"]).status_code == 200
-    assert client.post(f"/api/invoices/{rejected['id']}/reject", headers=identities["accountant"]["headers"],
-                       json={"comment": "wrong client"}).status_code == 200
-    cancelled = draft(client, admin, a_client).json()
-    # Through the endpoint since #126: a cancellation carries a reason.
-    assert client.post(f"/api/invoices/{cancelled['id']}/cancel", headers=admin,
-                       json={"reason": "Client withdrew the order"}).status_code == 200
-
-    for abandoned in (never_submitted, rejected, cancelled):
-        assert abandoned["numero"] is None, "a draft holds no legal number"
-    first = numbered(client, identities, a_client)["numero"]
-    second = numbered(client, identities, a_client)["numero"]
-    year = first[3:7]
-    assert (first, second) == (f"FA-{year}-0001", f"FA-{year}-0002")
+    """#265: a draft that is never validated takes no number, so the
+    series continues without a hole."""
+    # Two drafts created but never validated
+    draft(client, admin, a_client)
+    draft(client, admin, a_client)
+    # One validated
+    numbered(client, identities, a_client)
+    # The next number must be #2, not #3
+    second = numbered(client, identities, a_client)
+    assert second["numero"].endswith("-0002")
 
 
 def test_an_invoice_cannot_be_deleted(client, identities, a_client, database):

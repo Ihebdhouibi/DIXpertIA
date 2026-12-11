@@ -7,10 +7,20 @@ query and, underneath, by row-level security.
 
 import pytest
 from sqlalchemy import text
+from invoice_flow import draft
 
 pytestmark = pytest.mark.identity("admin")
 
 
+@pytest.fixture
+def a_business_client(client, identities):
+    """A business in Tunisia, with its tax ID. Passes the legal-mention
+    check on /validate (unlike _client() which creates a business without one)."""
+    return client.post("/api/clients", headers=identities["admin"]["headers"], json={
+        "nom": "Acme Notif", "email": "notif@acme.tn",
+        "telephone": "+216 70 000 000", "adresse": "Tunis",
+        "entreprise": True, "identifiant_fiscal": "0000000A/A/M/000",
+    }).json()["id"]
 def seed(database, user_id, message, read=False, minutes_ago=0, tone="info"):
     with database.begin() as c:
         return c.execute(text(
@@ -129,48 +139,95 @@ def _mine(client, identity):
     return client.get("/api/notifications", headers=identity["headers"]).json()
 
 
-def test_submitting_tells_the_accountant_and_not_the_admin(client, identities):
-    from invoice_flow import draft, submit
+# -------------------------------------------------------------------------
+# #265: the accountant flags an issued invoice, admins are notified
+# -------------------------------------------------------------------------
+
+def _flag(client, headers, invoice_id, comment):
+    return client.post(f"/api/invoices/{invoice_id}/flag",
+                       headers=headers, json={"comment": comment})
+
+
+def _send(client, headers, invoice_id):
+    return client.post(f"/api/invoices/{invoice_id}/send", headers=headers)
+
+
+def _validate(client, headers, invoice_id):
+    return client.post(f"/api/invoices/{invoice_id}/validate", headers=headers)
+
+
+def test_flagging_notifies_the_admins(client, identities, a_business_client):
+    """The accountant flags a sent invoice; every admin is notified, the
+    accountant who flagged is not."""
 
     admin = identities["admin"]
-    invoice = draft(client, admin["headers"], _client(client, admin["headers"])).json()
-    assert submit(client, identities, invoice["id"]).status_code == 200
+    accountant = identities["accountant"]
 
-    [n] = _mine(client, identities["accountant"])
-    assert invoice["reference"] in n["message"] and "Acme Corporation" in n["message"]
-    assert (n["link"], n["refType"], n["refId"]) == ("invoices", "invoice", invoice["id"])
-    assert _mine(client, admin) == []
-    assert _mine(client, identities["employee"]) == []
+    invoice = draft(client, admin["headers"], a_business_client).json()
+    res = _validate(client, admin["headers"], invoice["id"])
+    assert res.status_code == 200, res.text
+    assert _send(client, admin["headers"], invoice["id"]).status_code == 200
 
+    assert _flag(client, accountant["headers"], invoice["id"],
+                 "Wrong VAT rate on line 1").status_code == 200
 
-def test_approving_tells_the_creator_with_the_legal_number(client, identities):
-    from invoice_flow import numbered
+    admin_notifs = _mine(client, admin)
+    flagged_admin = [n for n in admin_notifs if n.get("kind") == "invoice_flagged"]
+    assert len(flagged_admin) == 1, (
+        f"Expected 1 admin notification, got {len(flagged_admin)}")
 
-    approved = numbered(client, identities, _client(client, identities["admin"]["headers"]))
-    [n] = _mine(client, identities["admin"])
-    assert n["type"] == "success" and approved["numero"] in n["message"]
+    acc_notifs = _mine(client, accountant)
+    flagged_acc = [n for n in acc_notifs if n.get("kind") == "invoice_flagged"]
+    assert flagged_acc == [], "The accountant should not be notified of their own flag"
 
-
-def test_rejecting_tells_the_creator_why(client, identities):
-    from invoice_flow import draft, submit
-
-    admin = identities["admin"]
-    invoice = draft(client, admin["headers"], _client(client, admin["headers"])).json()
-    submit(client, identities, invoice["id"])
-    rejected = client.post(f"/api/invoices/{invoice['id']}/reject", headers=identities["accountant"]["headers"],
-                           json={"comment": "Wrong VAT rate on line 1"})
-    assert rejected.status_code == 200, rejected.text
-
-    [n] = _mine(client, admin)
-    assert n["type"] == "warning" and "Wrong VAT rate on line 1" in n["message"]
-
-
-def test_a_refused_transition_notifies_nobody(client, identities):
-    """Approving a draft that was never submitted is a 409, and tells no one."""
-    from invoice_flow import draft
+def test_flagging_does_not_notify_the_employee(client, identities, a_business_client):
+    """Employees are not involved in the review flow: no notification."""
 
     admin = identities["admin"]
+    accountant = identities["accountant"]
+    employee = identities["employee"]
+
+    invoice = draft(client, admin["headers"], a_business_client).json()
+    assert _validate(client, admin["headers"], invoice["id"]).status_code == 200
+    assert _send(client, admin["headers"], invoice["id"]).status_code == 200
+    assert _flag(client, accountant["headers"], invoice["id"],
+                 "Wrong amount").status_code == 200
+
+    employee_notifs = _mine(client, employee)
+    flagged_emp = [n for n in employee_notifs if n.get("kind") == "invoice_flagged"]
+    assert flagged_emp == []
+
+def test_handle_flag_notifies_nobody(client, identities, a_business_client):
+    """Handling a flag is a silent admin action: no one gets a notification."""
+
+    admin = identities["admin"]
+    accountant = identities["accountant"]
+
+    invoice = draft(client, admin["headers"], a_business_client).json()
+    assert _validate(client, admin["headers"], invoice["id"]).status_code == 200
+    assert _send(client, admin["headers"], invoice["id"]).status_code == 200
+    assert _flag(client, accountant["headers"], invoice["id"],
+                 "Wrong amount").status_code == 200
+
+    before_admin = len(_mine(client, admin))
+    before_acc = len(_mine(client, accountant))
+
+    assert client.post(f"/api/invoices/{invoice['id']}/handle-flag",
+                       headers=admin["headers"]).status_code == 200
+
+    assert len(_mine(client, admin)) == before_admin
+    assert len(_mine(client, accountant)) == before_acc
+
+def test_a_refused_flag_notifies_nobody(client, identities):
+    """Flagging a draft (no number) is refused; no notification reaches admin."""
+
+    admin = identities["admin"]
+    accountant = identities["accountant"]
+
     invoice = draft(client, admin["headers"], _client(client, admin["headers"])).json()
-    refused = client.post(f"/api/invoices/{invoice['id']}/approve", headers=identities["accountant"]["headers"])
+    refused = _flag(client, accountant["headers"], invoice["id"], "Wrong amount")
     assert refused.status_code == 409
-    assert _mine(client, admin) == [] and _mine(client, identities["accountant"]) == []
+
+    admin_notifs = _mine(client, admin)
+    flagged = [n for n in admin_notifs if n.get("kind") == "invoice_flagged"]
+    assert flagged == []

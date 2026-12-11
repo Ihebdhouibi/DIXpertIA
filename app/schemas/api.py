@@ -267,6 +267,7 @@ class InvoiceOut(BaseModel):
     reviewStatus: str = "Not submitted"
     reviews: list[InvoiceReviewOut] = Field(default_factory=list)
     items: list[InvoiceItemOut] = Field(default_factory=list)
+    hasOpenFlag: bool = False
 
     @classmethod
     def from_orm_row(cls, row) -> "InvoiceOut":
@@ -294,6 +295,7 @@ class InvoiceOut(BaseModel):
                 )
                 for r in (row.reviews or [])
             ],
+            hasOpenFlag=any(f.handled_at is None for f in row.flags),
             direction=direction,
             counterparty=name,
             counterpartyInitials=initials,
