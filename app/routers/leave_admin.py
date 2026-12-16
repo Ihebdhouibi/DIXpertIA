@@ -109,7 +109,7 @@ def update_leave_settings(
     else:
         before = {"working_days": row.working_days}
         row.working_days = body.workingDays
-    record_event(db, "leave_settings.updated", "leave_settings", None,
+    record_event(db, "leave_settings.updated", "leave_settings", "1",
                  before=before, after={"working_days": body.workingDays})
     db.commit()
     db.refresh(row)

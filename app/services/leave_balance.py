@@ -78,17 +78,6 @@ def settings_for(db: Session, year: int) -> tuple[frozenset, str]:
     return frozenset(days), week
 
 
-def request_duration(db: Session, request: LeaveRequest) -> float:
-    """The total working days of a request across its years, holidays included.
-
-    The list view uses this; the balance splits the same figure per year.
-    """
-    total = Decimal(0)
-    for year in range(request.date_debut.year, request.date_fin.year + 1):
-        holidays, week = settings_for(db, year)
-        total += days_in_year(request, year, holidays, week)
-    return float(total)
-
 def request_durations(db: Session, requests: list[LeaveRequest]) -> dict[int, float]:
     """The total working days of each request, holidays and half days included.
 

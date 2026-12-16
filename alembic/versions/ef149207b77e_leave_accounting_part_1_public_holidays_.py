@@ -62,7 +62,6 @@ def upgrade():
     # only give SELECT / INSERT / UPDATE.
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON public_holidays TO dixpertia_app")
     op.execute("GRANT SELECT, INSERT, UPDATE ON leave_settings TO dixpertia_app")
-    op.execute("GRANT DELETE ON public_holidays TO dixpertia_app")
 
     # Fixed dates only. Religious holidays move; the admin enters them each year.
     for year in range(2026, 2031):

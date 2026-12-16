@@ -65,6 +65,8 @@ class LeaveRequestCreate(BaseModel):
 
     @model_validator(mode="after")
     def _end_not_before_start(self) -> "LeaveRequestCreate":
+        # Mirrors ck_leave_dates. Validating here turns a database error into a
+        # 422 naming the field (#58).
         if self.endDate < self.startDate:
             raise ValueError("endDate cannot be before startDate")
         if self.startDate == self.endDate and self.startHalf and self.endHalf:
@@ -95,11 +97,15 @@ class LeaveRequestOut(BaseModel):
     employeeName: str = ""
     jobTitle: Optional[str] = None
     type: str
+    # `dates` is what the UI renders today.  startDate/endDate are the real
+    # columns, exposed so the UI can migrate off the formatted string without a
+    # breaking change - the lossy mapping flagged on #37.
     dates: str
     startDate: date
     endDate: date
     startHalf: bool = False
     endHalf: bool = False
+    # Working days, counted like the balance (#121): the two never disagree.
     duration: float
     status: str
     reason: Optional[str] = None
@@ -107,9 +113,10 @@ class LeaveRequestOut(BaseModel):
 
     @classmethod
     def from_orm_row(cls, row, employee=None, *, duration: float) -> "LeaveRequestOut":
-        """`duration`, when given, must already include public holidays and
-        half days; the caller computes it once per request via
-        `leave_balance.request_duration`."""
+        """`employee` is an Employee row; the person's name lives on its user.
+
+        `duration` is the working days including public holidays and half
+        days; callers compute it once via leave_balance.request_durations."""
 
         return cls(
             id=str(row.id),
@@ -123,7 +130,7 @@ class LeaveRequestOut(BaseModel):
             startHalf=row.start_half,
             endHalf=row.end_half,
             duration=duration,
-            status=LEAVE_STATUS_TO_API.get(row.statut, row.statut.value),
+            status=LEAVE_STATUS_TO_API.get(row.statut, "Pending"),
             reason=row.motif or None,
             rejectionReason=row.commentaire_validation or None,
         )
