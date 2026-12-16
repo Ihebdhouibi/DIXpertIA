@@ -142,7 +142,10 @@ CATALOG: dict[str, dict[str, str]] = {
     "employee.already_exists": {
         "en": "This user already has an employee record.",
         "fr": "Cet utilisateur a déjà une fiche employé."},
-
+    "holiday.exists": {"en": "A public holiday already exists on that date",
+                       "fr": "Un jour férié existe déjà à cette date"},
+    "holiday.not_found": {"en": "Public holiday not found",
+                          "fr": "Jour férié introuvable"},
     # Accounting, suppliers and invoices
     "period.already_closed": {
         "en": "The accounting period {month} is already closed and cannot be reopened.",

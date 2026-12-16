@@ -68,8 +68,9 @@ def verify(cur) -> list[str]:
 
     # DELETE must be granted only on the tables the application deletes from:
     # `services`, and `invoice_items` for replacing a draft's lines (#125),
-    # which a trigger refuses for any invoice that is no longer a draft, and
-    # `demo_videos` and `demo_previews`, site content the admin removes (#232).
+    # which a trigger refuses for any invoice that is no longer a draft,
+    # `demo_videos` and `demo_previews`, site content the admin removes (#232),
+    # and `public_holidays`, a holiday the admin entered by mistake (#254).
     cur.execute(
         "SELECT table_name FROM information_schema.role_table_grants "
         "WHERE grantee = %s AND privilege_type = 'DELETE' ORDER BY table_name",
@@ -78,7 +79,7 @@ def verify(cur) -> list[str]:
     granted = {r[0] for r in cur.fetchall()}
     cur.execute(
         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-        "AND tablename IN ('services', 'invoice_items', 'demo_videos', 'demo_previews')"
+        "AND tablename IN ('services', 'invoice_items', 'demo_videos', 'demo_previews', 'public_holidays')"
     )
     # On a fresh database the tables do not exist yet, so only the subset that
     # does exist can carry a grant. Re-run after migrations for the rest.
@@ -156,7 +157,8 @@ def main():
         sys.exit(1)
 
     print("Verified: app role is NOSUPERUSER / NOBYPASSRLS, DELETE limited to "
-          "services and invoice_items, no TRUNCATE, audit trail append-only, password hash unreadable.")
+          "services, invoice_items, demo_videos, demo_previews and public_holidays, "
+          "no TRUNCATE, audit trail append-only, password hash unreadable.")
 
     parsed = psycopg2.extensions.parse_dsn(args.superuser_url)
     host = parsed.get("host", "localhost")

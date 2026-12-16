@@ -1,5 +1,6 @@
 import enum
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Column,
     Date,
@@ -48,6 +49,8 @@ class LeaveRequest(Base):
     # The approver is a login account (an admin), not an employee record.
     valide_par_id = Column(String, ForeignKey("users.id", ondelete="RESTRICT"))
     commentaire_validation = Column(Text, default="")
+    start_half = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    end_half = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     employee = relationship("Employee", back_populates="leave_requests",
@@ -63,6 +66,8 @@ class LeaveRequest(Base):
         # A decided request must name who decided it.
         CheckConstraint("statut = 'EN_ATTENTE' OR valide_par_id IS NOT NULL",
                         name="ck_leave_decision_has_validator"),
+        CheckConstraint("date_debut <> date_fin OR NOT (start_half AND end_half)",
+                name="ck_leave_halves"),
         # One employee's leave history - the employee's own list view.
         Index("ix_leave_requests_employee_id", "employee_id"),
         # Not for reads: makes the RESTRICT check on deleting a user an index
@@ -98,3 +103,16 @@ class LeaveEntitlement(Base):
         CheckConstraint("days >= 0 AND days <= 365", name="ck_leave_entitlements_days"),
         Index("ix_leave_entitlements_employee_id", "employee_id"),
     )
+
+class PublicHoliday(Base):
+    __tablename__ = "public_holidays"
+    id = Column(Integer, primary_key=True)
+    day = Column(Date, nullable=False, unique=True)
+    label_fr = Column(Text, nullable=False)
+    label_en = Column(Text, nullable=False)
+
+
+class LeaveSettings(Base):
+    __tablename__ = "leave_settings"
+    id = Column(Boolean, primary_key=True, default=True)
+    working_days = Column(String, nullable=False, default="MON_FRI")

@@ -24,7 +24,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.i18n import format_date, format_date_range as _format_date_range, format_month
 from app.models.leaves import LeaveStatus, LeaveType
-from app.services.leave_balance import leave_days
 
 # --- Vocabulary -------------------------------------------------------------
 # The database stores French enum values; the frontend's union types are
@@ -61,13 +60,15 @@ class LeaveRequestCreate(BaseModel):
     endDate: date
     type: str = "Annual Leave"
     reason: Optional[str] = ""
+    startHalf: bool = False
+    endHalf: bool = False
 
     @model_validator(mode="after")
     def _end_not_before_start(self) -> "LeaveRequestCreate":
-        # Mirrors ck_leave_dates. Validating here turns a database error into a
-        # 422 naming the field (#58).
         if self.endDate < self.startDate:
             raise ValueError("endDate cannot be before startDate")
+        if self.startDate == self.endDate and self.startHalf and self.endHalf:
+            raise ValueError("a one-day request cannot be both start and end half")
         return self
 
     def to_orm_kwargs(self) -> dict:
@@ -76,8 +77,9 @@ class LeaveRequestCreate(BaseModel):
             "date_fin": self.endDate,
             "type_conge": LEAVE_TYPE_FROM_API.get(self.type, LeaveType.PAYE),
             "motif": self.reason or "",
+            "start_half": self.startHalf,
+            "end_half": self.endHalf,
         }
-
 
 def employee_name(employee) -> str:
     """An Employee row's full name; the name lives on its user account."""
@@ -93,21 +95,22 @@ class LeaveRequestOut(BaseModel):
     employeeName: str = ""
     jobTitle: Optional[str] = None
     type: str
-    # `dates` is what the UI renders today. startDate/endDate are the real
-    # columns, exposed so the UI can migrate off the formatted string without a
-    # breaking change - the lossy mapping flagged on #37.
     dates: str
     startDate: date
     endDate: date
-    # Working days, counted like the balance (#121): the two never disagree.
-    duration: int
+    startHalf: bool = False
+    endHalf: bool = False
+    duration: float
     status: str
     reason: Optional[str] = None
     rejectionReason: Optional[str] = None
 
     @classmethod
-    def from_orm_row(cls, row, employee=None) -> "LeaveRequestOut":
-        """`employee` is an Employee row; the person's name lives on its user."""
+    def from_orm_row(cls, row, employee=None, *, duration: float) -> "LeaveRequestOut":
+        """`duration`, when given, must already include public holidays and
+        half days; the caller computes it once per request via
+        `leave_balance.request_duration`."""
+
         return cls(
             id=str(row.id),
             employeeId=row.employee_id,
@@ -117,11 +120,47 @@ class LeaveRequestOut(BaseModel):
             dates=format_date_range(row.date_debut, row.date_fin),
             startDate=row.date_debut,
             endDate=row.date_fin,
-            duration=leave_days(row.date_debut, row.date_fin),
-            status=LEAVE_STATUS_TO_API.get(row.statut, "Pending"),
+            startHalf=row.start_half,
+            endHalf=row.end_half,
+            duration=duration,
+            status=LEAVE_STATUS_TO_API.get(row.statut, row.statut.value),
             reason=row.motif or None,
             rejectionReason=row.commentaire_validation or None,
         )
+
+class PublicHolidayOut(BaseModel):
+    id: int
+    day: date
+    labelFr: str
+    labelEn: str
+
+
+class PublicHolidayCreate(BaseModel):
+    day: date
+    labelFr: str
+    labelEn: str
+
+    @model_validator(mode="after")
+    def _labels_not_empty(self) -> "PublicHolidayCreate":
+        if not self.labelFr.strip():
+            raise ValueError("labelFr cannot be empty")
+        if not self.labelEn.strip():
+            raise ValueError("labelEn cannot be empty")
+        return self
+
+
+class LeaveSettingsOut(BaseModel):
+    workingDays: str
+
+
+class LeaveSettingsUpdate(BaseModel):
+    workingDays: str
+
+    @model_validator(mode="after")
+    def _valid_week(self) -> "LeaveSettingsUpdate":
+        if self.workingDays not in ("MON_FRI", "MON_SAT"):
+            raise ValueError("workingDays must be MON_FRI or MON_SAT")
+        return self
 
 
 # --- Payslips ---------------------------------------------------------------
