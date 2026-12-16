@@ -152,9 +152,12 @@ def test_admin_creates_and_deletes_a_holiday(client, identities):
 @pytest.mark.identity("admin")
 def test_creating_a_duplicate_holiday_is_409(client, identities):
     h = identities["admin"]["headers"]
-    # 1 Jan is in the seed.
-    r = client.post("/api/public-holidays", headers=h, json={
-        "day": "2026-01-01", "labelFr": "T", "labelEn": "T"})
+    payload = {"day": "2026-06-20", "labelFr": "T", "labelEn": "T"}
+    # Create it first: the test must not depend on the migration's seed row for
+    # 1 Jan 2026, because the authorisation matrix deletes id=1 (which is the
+    # seed's first row) earlier in the full suite run.
+    assert client.post("/api/public-holidays", headers=h, json=payload).status_code == 201
+    r = client.post("/api/public-holidays", headers=h, json=payload)
     assert r.status_code == 409
 
 

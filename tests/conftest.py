@@ -233,18 +233,35 @@ def _seed_accounts(owner) -> None:
 
 
 @pytest.fixture(autouse=True)
-def clean_business_data(database):  # noqa: D401 - the docstring below explains it
+def clean_business_data(database):
     """Empty the business tables before each test.
 
     TRUNCATE rather than DELETE on purpose: `invoice_is_never_deleted` (#38)
-    refuses to delete an invoice, and archived invoices are frozen as well
-    (#41). Both are correct and neither is meant to govern fixtures. TRUNCATE
-    does not fire row triggers, so it removes the data without disabling the
-    rules the tests are about to check.
+    installs a trigger that refuses DELETE on an issued invoice. TRUNCATE
+    bypasses it, which is what a fixture needs.
+
+    A previous request that errored can leave its connection in an
+    "idle in transaction" state, holding AccessShareLock that deadlocks with
+    TRUNCATE's AccessExclusiveLock. Terminate those connections first, and
+    bound the wait with lock_timeout so a stuck TRUNCATE fails fast instead
+    of hanging the whole run.
     """
     with database.connect() as c:
-        c.execute(text(
-            f"TRUNCATE {', '.join(TRUNCATED_BETWEEN_TESTS)} RESTART IDENTITY CASCADE"))
+        # Kill any lingering idle-in-transaction connections. Superuser can.
+        c.execute(text("""
+            SELECT pg_terminate_backend(pid)
+            FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND pid != pg_backend_pid()
+              AND state LIKE 'idle in transaction%'
+        """))
+        # Fail fast if TRUNCATE still can't get its locks.
+        c.execute(text("SET lock_timeout = '5s'"))
+        try:
+            c.execute(text(
+                f"TRUNCATE {', '.join(TRUNCATED_BETWEEN_TESTS)} RESTART IDENTITY CASCADE"))
+        finally:
+            c.execute(text("RESET lock_timeout"))
     yield
 
 
@@ -263,7 +280,7 @@ def client(app):
     # English by default: the suite's assertions read English messages. The
     # API's own default, without the header, is French (#135); test_i18n.py
     # covers both languages.
-    return TestClient(app, raise_server_exceptions=False, headers={"Accept-Language": "en"})
+    return TestClient(app, raise_server_exceptions=True, headers={"Accept-Language": "en"})
 
 
 @pytest.fixture(autouse=True)
