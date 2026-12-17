@@ -70,18 +70,18 @@ def test_weekends_are_not_counted(client, database, employee):
 
 @pytest.mark.identity("employee")
 def test_the_listed_duration_counts_like_the_balance(client, database, employee):
-    leave(database, employee["employee_id"], "2025-12-26", "2026-01-05")   # Fri 26 - Mon 5: 7 working days
+    # Fri 26 Dec 2025 - Mon 5 Jan 2026: 6 working days, 1 Jan a holiday.
+    leave(database, employee["employee_id"], "2025-12-26", "2026-01-05")
     listed = client.get("/api/leave-requests", headers=employee["headers"]).json()
-    assert [r["duration"] for r in listed] == [7]
-    assert balance(client, employee, year=2025)["approvedDays"] + balance(client, employee)["approvedDays"] == 7
-
+    assert [r["duration"] for r in listed] == [6]
+    assert (balance(client, employee, year=2025)["approvedDays"]
+            + balance(client, employee)["approvedDays"]) == 6
 
 @pytest.mark.identity("employee")
 def test_a_request_spanning_two_years_counts_in_each(client, database, employee):
     leave(database, employee["employee_id"], "2025-12-29", "2026-01-09")
     assert balance(client, employee, year=2025)["approvedDays"] == 3   # Mon 29 - Wed 31
-    assert balance(client, employee, year=2026)["approvedDays"] == 7   # Thu 1 - Fri 9
-
+    assert balance(client, employee, year=2026)["approvedDays"] == 6   # 1 Jan holiday
 
 @pytest.mark.identity("employee")
 def test_refused_requests_do_not_count(client, database, employee):

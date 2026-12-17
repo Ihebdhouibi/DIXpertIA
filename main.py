@@ -50,6 +50,7 @@ from app.core.security import (
 # app.models imports every model module, which is what populates SQLAlchemy's
 # registry so relationship("Payslip") and friends can resolve. See its docstring.
 import app.models  # noqa: F401
+from app.routers import leave_admin
 from app.models.user import User
 from app.models.leaves import LeaveRequest, LeaveStatus
 from app.models.payroll import Payslip
@@ -202,6 +203,7 @@ app.include_router(demos.admin, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(mfa_router.router, prefix="/api")
 app.include_router(mfa_router.public, prefix="/api")
+app.include_router(leave_admin.router, prefix="/api")
 # --- CORS ---
 app.add_middleware(
     CORSMiddleware,
@@ -736,7 +738,9 @@ def list_leave_requests(
         .offset(offset)
         .all()
     )
-    return [LeaveRequestOut.from_orm_row(r, r.employee) for r in rows]
+    durations = leave_balance.request_durations(db, rows)
+    return [LeaveRequestOut.from_orm_row(r, r.employee, duration=durations[r.id])
+            for r in rows]
 
 
 @app.get('/api/payslips', response_model=List[PayslipOut])
@@ -918,7 +922,9 @@ def create_leave_request(
     db.add(leave)
     db.commit()
     db.refresh(leave)
-    return LeaveRequestOut.from_orm_row(leave, employee)
+    duration = leave_balance.request_durations(db, [leave])[leave.id]
+    return LeaveRequestOut.from_orm_row(leave, employee, duration=duration)
+
 
 @app.post('/api/leave-requests/{req_id}/approve', response_model=LeaveRequestOut)
 def approve_leave_request(req_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
@@ -939,7 +945,8 @@ def approve_leave_request(req_id: int, admin: User = Depends(require_admin), db:
     db.commit()
     db.refresh(leave)
     employee = db.query(Employee).filter(Employee.id == leave.employee_id).first()
-    return LeaveRequestOut.from_orm_row(leave, employee)
+    duration = leave_balance.request_durations(db, [leave])[leave.id]
+    return LeaveRequestOut.from_orm_row(leave, employee, duration=duration)
 
 @app.post('/api/leave-requests/{req_id}/reject', response_model=LeaveRequestOut)
 def reject_leave_request(
@@ -962,7 +969,8 @@ def reject_leave_request(
     db.commit()
     db.refresh(leave)
     employee = db.query(Employee).filter(Employee.id == leave.employee_id).first()
-    return LeaveRequestOut.from_orm_row(leave, employee)
+    duration = leave_balance.request_durations(db, [leave])[leave.id]
+    return LeaveRequestOut.from_orm_row(leave, employee, duration=duration)
 
 @app.post('/api/employees', status_code=201, response_model=EmployeeOut)
 def create_employee(req: EmployeeCreate, _admin: User = Depends(require_admin), db: Session = Depends(get_db)):

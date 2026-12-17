@@ -95,6 +95,15 @@ ROUTES = [
     ("POST", "/api/leave-requests/1/approve", ADMIN_ONLY),
     ("POST", "/api/leave-requests/1/reject", ADMIN_ONLY),
 
+    # --- leave accounting part 1 (#254): holidays + working week -----------
+    # Every signed-in user reads holidays (an employee must see them); the
+    # admin keeps the list.
+    ("GET",    "/api/public-holidays",        AUTHENTICATED),
+    ("POST",   "/api/public-holidays",        ADMIN_ONLY),
+    ("DELETE", "/api/public-holidays/999999", ADMIN_ONLY),
+    ("GET",    "/api/leave-settings",         AUTHENTICATED),
+    ("PUT",    "/api/leave-settings",         ADMIN_ONLY),
+
     # --- accounts ----------------------------------------------------------
     ("GET", "/api/users", ADMIN_ONLY),
     ("POST", "/api/users", ADMIN_ONLY),
@@ -218,7 +227,8 @@ def test_every_route_is_covered(app):
                       .replace("/api/payslips/1/pdf", "/api/payslips/{payslip_id}/pdf")
                       .replace("/api/periods/2026-01/close", "/api/periods/{month}/close")
                       .replace("/api/periods/2026-01", "/api/periods/{month}")
-                      .replace("/api/users/USR-999", "/api/users/{user_id}"))
+                      .replace("/api/users/USR-999", "/api/users/{user_id}")
+                      .replace("/api/public-holidays/999999", "/api/public-holidays/{holiday_id}"))
         declared.add((method, normalised))
 
     actual = set()

@@ -87,6 +87,9 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO dixpertia_app;
 --   app/routers/demos.py         the admin deletes a demo video, or its stale
 --                                preview (#232); site
 --                                content, not an accounting record
+--   app/routers/leave_admin.py   the admin removes a public holiday entered
+--                                by mistake (#254); site data, not an
+--                                accounting record
 -- Nothing else deletes, so nothing else gets DELETE. In particular `users`,
 -- `invoices`, `payslips` and `leave_requests` are append/update only - an
 -- accounting record must not be removable by the application role.
@@ -101,7 +104,7 @@ DO $$
 DECLARE
     tbl text;
 BEGIN
-    FOREACH tbl IN ARRAY ARRAY['services', 'invoice_items', 'demo_videos', 'demo_previews'] LOOP
+    FOREACH tbl IN ARRAY ARRAY['services', 'invoice_items', 'demo_videos', 'demo_previews', 'public_holidays'] LOOP
         IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = tbl) THEN
             EXECUTE format('GRANT DELETE ON TABLE public.%I TO dixpertia_app', tbl);
         ELSE
