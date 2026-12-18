@@ -104,6 +104,39 @@ class LeaveEntitlement(Base):
         Index("ix_leave_entitlements_employee_id", "employee_id"),
     )
 
+
+class LeaveMovement(Base):
+    """One ledger entry for an employee's paid leave (#254 part 2).
+
+    Rows are append-only: a BEFORE UPDATE OR DELETE trigger refuses both.
+    Corrections are new ADJUSTMENT rows with a mandatory reason. The balance
+    of a year is SUM(days) − approved leave; the ledger holds ACCRUAL,
+    CARRY_OVER and ADJUSTMENT (never TAKEN — days taken stay computed from
+    leave_requests, so cancelling or editing a request cannot drift).
+    """
+    __tablename__ = "leave_movements"
+
+    id = Column(Integer, primary_key=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="RESTRICT"), nullable=False)
+    year = Column(Integer, nullable=False)
+    type_conge = Column(Enum(LeaveType), nullable=False, default=LeaveType.PAYE)
+    kind = Column(String, nullable=False)                       # ACCRUAL | CARRY_OVER | ADJUSTMENT
+    days = Column(Numeric(5, 2), nullable=False)
+    effective_date = Column(Date, nullable=False)
+    reason = Column(Text, nullable=True)                        # required for ADJUSTMENT
+    created_by = Column(String, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('ACCRUAL', 'CARRY_OVER', 'ADJUSTMENT')",
+                        name="ck_leave_movements_kind"),
+        CheckConstraint("type_conge = 'PAYE'", name="ck_leave_movements_paid_only"),
+        CheckConstraint("days <> 0", name="ck_leave_movements_nonzero"),
+        CheckConstraint("kind <> 'ADJUSTMENT' OR reason IS NOT NULL",
+                        name="ck_leave_movements_adjustment_reason"),
+        Index("ix_leave_movements_employee_year", "employee_id", "year"),
+    )
+
 class PublicHoliday(Base):
     __tablename__ = "public_holidays"
     id = Column(Integer, primary_key=True)

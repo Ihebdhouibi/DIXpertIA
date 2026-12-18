@@ -42,7 +42,8 @@ def balance(client, who, year=YEAR, kind="paye", **params):
 def recorded(database, employee_id, year=YEAR):
     with database.connect() as c:
         return c.execute(text(
-            "SELECT days FROM leave_entitlements WHERE employee_id = :e AND year = :y"),
+            "SELECT SUM(days) FROM leave_movements "
+            "WHERE employee_id = :e AND year = :y AND kind = 'ACCRUAL'"),
             {"e": employee_id, "y": year}).scalar()
 
 
@@ -126,9 +127,13 @@ def test_the_year_is_recorded_on_first_read_then_fixed(client, database, employe
 
 @pytest.mark.identity("employee")
 def test_a_correction_by_the_admin_wins(client, database, employee):
+    # Admin sets the year's ACCRUAL directly; the auto-insert will not fire
+    # because an ACCRUAL already exists (unique index).
     with database.begin() as c:
-        c.execute(text("INSERT INTO leave_entitlements (employee_id, year, type_conge, days)"
-                       " VALUES (:e, :y, 'PAYE', 25.5)"), {"e": employee["employee_id"], "y": YEAR})
+        c.execute(text(
+            "INSERT INTO leave_movements (employee_id, year, type_conge, kind, days, effective_date, reason) "
+            "VALUES (:e, :y, 'PAYE', 'ACCRUAL', 25.5, :d, 'admin correction')"),
+            {"e": employee["employee_id"], "y": YEAR, "d": date(YEAR, 1, 1)})
     assert balance(client, employee)["entitlement"] == 25.5
 
 

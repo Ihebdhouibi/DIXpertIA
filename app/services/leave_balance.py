@@ -12,11 +12,12 @@ The rules of this first version, written on #121:
 from datetime import date, timedelta
 from decimal import Decimal
 
+from sqlalchemy import func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models.employee import Employee
-from app.models.leaves import LeaveEntitlement, LeaveRequest, LeaveStatus, LeaveType, LeaveSettings, PublicHoliday
+from app.models.leaves import LeaveMovement, LeaveRequest, LeaveStatus, LeaveType, LeaveSettings, PublicHoliday
 
 
 WORKING_WEEKS = {"MON_FRI": frozenset(range(5)), "MON_SAT": frozenset(range(6))}
@@ -97,35 +98,46 @@ def request_durations(db: Session, requests: list[LeaveRequest]) -> dict[int, fl
     return out
 
 def entitlement(db: Session, employee: Employee, year: int) -> Decimal:
-    """The paid leave of `employee` for `year`.
+    """The paid leave of `employee` for `year`, from the ledger.
 
-    A year already recorded keeps its figure. The current or a past year not
-    recorded yet is recorded now, from `annual_entitlement_days`, so a later
-    change of that figure never rewrites it. A future year is not recorded:
-    it shows today's figure until it starts. Before the year of hire: none.
+    A year already recorded keeps its figure: the sum of its movements. The
+    current or a past year not recorded yet is recorded now, as one ACCRUAL
+    from `annual_entitlement_days` (2b will switch this to months-worked
+    accrual; the ledger shape is unchanged). A future year is not recorded:
+    it shows the current figure until it starts. Before hire: zero.
     """
     if year < employee.hired_on.year:
         return Decimal(0)
-    row = _recorded(db, employee.id, year)
-    if row is not None:
-        return row.days
-    days = Decimal(employee.annual_entitlement_days)
+
+    total = _ledger_sum(db, employee.id, year)
+
     if year > date.today().year:
-        return days
-    # ON CONFLICT: two first reads at once both try to record the year.
-    db.execute(insert(LeaveEntitlement).values(
-        employee_id=employee.id, year=year, type_conge=LeaveType.PAYE, days=days,
-    ).on_conflict_do_nothing(constraint="uq_employee_year_type"))
-    db.commit()
-    return _recorded(db, employee.id, year).days
+        return total if total else Decimal(employee.annual_entitlement_days)
+
+    if total == 0:
+        # First read of a past/current year: record the ACCRUAL.
+        db.execute(insert(LeaveMovement).values(
+            employee_id=employee.id, year=year, type_conge=LeaveType.PAYE,
+            kind="ACCRUAL", days=Decimal(employee.annual_entitlement_days),
+            effective_date=date(year, 1, 1),
+            reason="auto-recorded from annual_entitlement_days",
+        ).on_conflict_do_nothing(
+            index_elements=["employee_id", "year", "type_conge"],
+            index_where=text("kind = 'ACCRUAL'"),
+        ))
+        db.commit()
+        total = _ledger_sum(db, employee.id, year)
+    return total
 
 
-def _recorded(db: Session, employee_id: int, year: int) -> LeaveEntitlement | None:
-    return db.query(LeaveEntitlement).filter(
-        LeaveEntitlement.employee_id == employee_id,
-        LeaveEntitlement.year == year,
-        LeaveEntitlement.type_conge == LeaveType.PAYE,
-    ).first()
+def _ledger_sum(db: Session, employee_id: int, year: int) -> Decimal:
+    return Decimal(
+        db.query(func.coalesce(func.sum(LeaveMovement.days), 0)).filter(
+            LeaveMovement.employee_id == employee_id,
+            LeaveMovement.year == year,
+            LeaveMovement.type_conge == LeaveType.PAYE,
+        ).scalar() or 0
+    )
 
 
 def balances(db: Session, employee: Employee, year: int) -> list[dict]:
