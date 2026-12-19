@@ -424,6 +424,11 @@ CATALOG: dict[str, dict[str, str]] = {
     "db.leave_self_validation": {
         "en": "An employee cannot validate their own leave request.",
         "fr": "Un employé ne peut pas valider sa propre demande de congé."},
+    "db.leave_movements_append_only": {
+        "en": "Leave movements cannot be changed or deleted ({0} refused): the ledger is append-only.",
+        "fr": "Les mouvements de congé ne peuvent pas être modifiés ni supprimés ({0} refusé) : "
+              "le registre ne peut qu'être complété.",
+    },
 
     # #265: invoice_flags immutability
     "db.flag_not_deletable": {
@@ -856,6 +861,7 @@ _DB_FORMATS = {
         "db.cancel_under_review",
     "invoice % belongs to a closed month and cannot be cancelled; correct it with a credit note in the open month":
         "db.cancel_closed_month",
+    "leave_movements is append-only (% refused)": "db.leave_movements_append_only",
     "invoice % cannot be paid on %, a date in the future": "db.paid_in_future",
     "the accounting period % is closed; an invoice cannot be dated into it. Issue it in the open month instead":
         "db.period_closed",
