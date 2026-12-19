@@ -73,7 +73,10 @@ class LeaveRequest(Base):
         # Not for reads: makes the RESTRICT check on deleting a user an index
         # lookup instead of a full scan.
         Index("ix_leave_requests_valide_par_id", "valide_par_id"),
+
+
     )
+
 
 
 class LeaveEntitlement(Base):
@@ -135,6 +138,12 @@ class LeaveMovement(Base):
         CheckConstraint("kind <> 'ADJUSTMENT' OR reason IS NOT NULL",
                         name="ck_leave_movements_adjustment_reason"),
         Index("ix_leave_movements_employee_year", "employee_id", "year"),
+        Index(
+            "uq_leave_movements_accrual",
+            "employee_id", "year", "type_conge",
+            unique=True,
+            postgresql_where=text("kind = 'ACCRUAL'"),
+        ),
     )
 
 class PublicHoliday(Base):

@@ -97,25 +97,38 @@ def request_durations(db: Session, requests: list[LeaveRequest]) -> dict[int, fl
         out[r.id] = float(total)
     return out
 
+def _has_accrual(db: Session, employee_id: int, year: int) -> bool:
+    return db.query(LeaveMovement.id).filter(
+        LeaveMovement.employee_id == employee_id,
+        LeaveMovement.year == year,
+        LeaveMovement.type_conge == LeaveType.PAYE,
+        LeaveMovement.kind == "ACCRUAL",
+    ).first() is not None
+
+
 def entitlement(db: Session, employee: Employee, year: int) -> Decimal:
     """The paid leave of `employee` for `year`, from the ledger.
 
-    A year already recorded keeps its figure: the sum of its movements. The
-    current or a past year not recorded yet is recorded now, as one ACCRUAL
-    from `annual_entitlement_days` (2b will switch this to months-worked
-    accrual; the ledger shape is unchanged). A future year is not recorded:
-    it shows the current figure until it starts. Before hire: zero.
+    A year already recorded keeps its figure: the sum of its movements.
+    The current or a past year not recorded yet is recorded now, as one ACCRUAL
+    from `annual_entitlement_days` (2b will switch to read-time accrual; the
+    ledger shape is unchanged). A future year is not recorded: it shows
+    annual_entitlement_days plus any non-ACCRUAL movement already on it, so
+    an admin ADJUSTMENT on a future year is not lost. Before hire: zero.
     """
     if year < employee.hired_on.year:
         return Decimal(0)
 
-    total = _ledger_sum(db, employee.id, year)
-
     if year > date.today().year:
-        return total if total else Decimal(employee.annual_entitlement_days)
+        # Future year: virtual ACCRUAL (not recorded), plus whatever real
+        # movements (CARRY_OVER, ADJUSTMENT) already exist for it.
+        total = _ledger_sum(db, employee.id, year)
+        if not _has_accrual(db, employee.id, year):
+            total += Decimal(employee.annual_entitlement_days)
+        return total
 
-    if total == 0:
-        # First read of a past/current year: record the ACCRUAL.
+    if not _has_accrual(db, employee.id, year):
+        # First read of a past/current year: record the year's ACCRUAL.
         db.execute(insert(LeaveMovement).values(
             employee_id=employee.id, year=year, type_conge=LeaveType.PAYE,
             kind="ACCRUAL", days=Decimal(employee.annual_entitlement_days),
@@ -126,9 +139,7 @@ def entitlement(db: Session, employee: Employee, year: int) -> Decimal:
             index_where=text("kind = 'ACCRUAL'"),
         ))
         db.commit()
-        total = _ledger_sum(db, employee.id, year)
-    return total
-
+    return _ledger_sum(db, employee.id, year)
 
 def _ledger_sum(db: Session, employee_id: int, year: int) -> Decimal:
     return Decimal(

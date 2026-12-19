@@ -122,7 +122,32 @@ def upgrade():
         ON CONFLICT (employee_id, year, type_conge) WHERE kind = 'ACCRUAL' DO NOTHING
     """)
 
+    # leave_entitlements becomes read-only: the ledger is the only write path.
+    # Dropping the write policies is what makes this hold — setup_roles.sql
+    # re-grants INSERT/UPDATE on every table, but without a policy a
+    # dixpertia_app write is refused.
+    op.execute("DROP POLICY IF EXISTS leave_entitlements_admin_write ON leave_entitlements")
+    op.execute("DROP POLICY IF EXISTS leave_entitlements_create_own_year ON leave_entitlements")
+
 
 def downgrade():
+    # Restore the leave_entitlements write policies from 76f00c250ad1.
+    # DROP IF EXISTS first so a DB where upgrade ran before the DROP was
+    # added still downgrades cleanly.
+    op.execute("DROP POLICY IF EXISTS leave_entitlements_admin_write ON leave_entitlements")
+    op.execute("DROP POLICY IF EXISTS leave_entitlements_create_own_year ON leave_entitlements")
+    op.execute(f"""
+        CREATE POLICY leave_entitlements_admin_write ON leave_entitlements
+        FOR ALL TO dixpertia_app
+        USING ({ROLE} = 'admin') WITH CHECK ({ROLE} = 'admin')
+    """)
+    op.execute(f"""
+        CREATE POLICY leave_entitlements_create_own_year ON leave_entitlements
+        FOR INSERT TO dixpertia_app
+        WITH CHECK (
+            {OWN_EMPLOYEE}
+            AND days = (SELECT annual_entitlement_days FROM employees e WHERE e.id = employee_id)
+        )
+    """)
     op.execute("DROP TABLE leave_movements")
     op.execute("DROP FUNCTION leave_movements_append_only()")
