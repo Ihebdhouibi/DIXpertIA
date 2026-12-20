@@ -126,6 +126,18 @@ BEGIN
 END
 $$;
 
+-- leave_entitlements is read-only for the application after #254 part 2a: the
+-- ledger is the only write path, and the table is kept for #121's historical
+-- figures until a later PR drops it. Revoked on every run so a migration
+-- cannot accidentally re-grant it.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'leave_entitlements') THEN
+        REVOKE INSERT, UPDATE ON TABLE public.leave_entitlements FROM dixpertia_app;
+    END IF;
+END
+$$;
+
 -- The sign-in and public-route counters (#175) are reached only through the
 -- auth_throttle_*() functions: the blanket grant above gave the table, which
 -- would let an application flaw read or wipe the counters. Withdrawn on every

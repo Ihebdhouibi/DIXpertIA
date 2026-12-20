@@ -121,6 +121,11 @@ def upgrade():
         FROM leave_entitlements
         ON CONFLICT (employee_id, year, type_conge) WHERE kind = 'ACCRUAL' DO NOTHING
     """)
+    # Privilege-level read-only: setup_roles re-grants INSERT/UPDATE on every
+    # table, so the dropped policies alone do not enforce this at the privilege
+    # level. Revoking here AND in 001-roles-and-grants.sql covers a fresh DB
+    # that only runs migrations and a DB where setup_roles is re-applied.
+    op.execute("REVOKE INSERT, UPDATE ON leave_entitlements FROM dixpertia_app")
 
     # leave_entitlements becomes read-only: the ledger is the only write path.
     # Dropping the write policies is what makes this hold — setup_roles.sql
@@ -149,5 +154,6 @@ def downgrade():
             AND days = (SELECT annual_entitlement_days FROM employees e WHERE e.id = employee_id)
         )
     """)
+    op.execute("GRANT INSERT, UPDATE ON leave_entitlements TO dixpertia_app")
     op.execute("DROP TABLE leave_movements")
     op.execute("DROP FUNCTION leave_movements_append_only()")
