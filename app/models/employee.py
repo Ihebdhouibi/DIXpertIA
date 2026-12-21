@@ -46,6 +46,10 @@ class Employee(Base):
     )
     job_title = Column(String(150))
     hired_on = Column(Date, nullable=False)
+    # When the contract ended (#254 part 2b). NULL while the employee is
+    # still active; set when employment_status becomes TERMINATED, so
+    # months_worked() in leave_balance can prorate a leaving year.
+    left_on = Column(Date, nullable=True)
     # Contractual days per year. Deliberately has no default: it is a per-person
     # term, and guessing a company-wide number would bake an invented figure
     # into every employee record. A company default can be added later once the
@@ -73,6 +77,8 @@ class Employee(Base):
         # No index on user_id: the UNIQUE constraint above already creates one,
         # and the planner uses it for exactly the same lookups. The index added
         # in #60 was redundant from the start and is dropped in #61.
+        CheckConstraint("left_on IS NULL OR left_on >= hired_on",
+                name="ck_employees_left_after_hire"),
     )
 
     # The leave balance is derived, never stored: entitlement minus approved
