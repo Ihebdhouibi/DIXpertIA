@@ -42,7 +42,8 @@ def balance(client, who, year=YEAR, kind="paye", **params):
 def recorded(database, employee_id, year=YEAR):
     with database.connect() as c:
         return c.execute(text(
-            "SELECT days FROM leave_entitlements WHERE employee_id = :e AND year = :y"),
+            "SELECT SUM(days) FROM leave_movements "
+            "WHERE employee_id = :e AND year = :y AND kind = 'ACCRUAL'"),
             {"e": employee_id, "y": year}).scalar()
 
 
@@ -126,9 +127,13 @@ def test_the_year_is_recorded_on_first_read_then_fixed(client, database, employe
 
 @pytest.mark.identity("employee")
 def test_a_correction_by_the_admin_wins(client, database, employee):
+    # Admin sets the year's ACCRUAL directly; the auto-insert will not fire
+    # because an ACCRUAL already exists (unique index).
     with database.begin() as c:
-        c.execute(text("INSERT INTO leave_entitlements (employee_id, year, type_conge, days)"
-                       " VALUES (:e, :y, 'PAYE', 25.5)"), {"e": employee["employee_id"], "y": YEAR})
+        c.execute(text(
+            "INSERT INTO leave_movements (employee_id, year, type_conge, kind, days, effective_date, reason) "
+            "VALUES (:e, :y, 'PAYE', 'ACCRUAL', 25.5, :d, 'admin correction')"),
+            {"e": employee["employee_id"], "y": YEAR, "d": date(YEAR, 1, 1)})
     assert balance(client, employee)["entitlement"] == 25.5
 
 
@@ -179,7 +184,14 @@ def _as_app_role(user_id, role):
     return engine, conn
 
 
-def test_an_employee_cannot_give_themselves_more_days(database, identities):
+def test_an_employee_cannot_write_leave_entitlements(database, identities):
+    """leave_entitlements is read-only for the app role after #254 part 2a.
+
+    In #121 the employee could insert their own year's row with the
+    annual_entitlement_days value (policy leave_entitlements_create_own_year).
+    Part 2a moved the source of truth to leave_movements and dropped both
+    write policies — the ledger is the only write path.
+    """
     who = identities["employee"]
     engine, conn = _as_app_role(who["user_id"], "employee")
     try:
@@ -188,9 +200,13 @@ def test_an_employee_cannot_give_themselves_more_days(database, identities):
                               " VALUES (:e, :y, 'PAYE', 99)"), {"e": who["employee_id"], "y": YEAR})
         assert refused.value.orig.pgcode == RLS_REFUSED
         conn.rollback()
-        # Their own year, with their own figure: allowed (that is what the first read does).
-        conn.execute(text("INSERT INTO leave_entitlements (employee_id, year, type_conge, days)"
-                          " VALUES (:e, :y, 'PAYE', :d)"), {"e": who["employee_id"], "y": YEAR, "d": ENTITLEMENT})
+
+        # Their own year, with their own entitlement value: also refused now.
+        with pytest.raises(DBAPIError) as refused_own:
+            conn.execute(text("INSERT INTO leave_entitlements (employee_id, year, type_conge, days)"
+                              " VALUES (:e, :y, 'PAYE', :d)"),
+                         {"e": who["employee_id"], "y": YEAR, "d": ENTITLEMENT})
+        assert refused_own.value.orig.pgcode == RLS_REFUSED
         conn.rollback()
     finally:
         conn.close()

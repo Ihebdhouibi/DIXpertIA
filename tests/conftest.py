@@ -127,6 +127,7 @@ TRUNCATED_BETWEEN_TESTS = (
     "suppliers",
     "payslips",
     "leave_entitlements",
+    "leave_movements",
     "leave_requests",
 )
 
