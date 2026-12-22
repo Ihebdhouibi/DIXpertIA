@@ -89,3 +89,22 @@ def test_prorated_year_uses_months_worked(lb, database, identities):
         e.hired_on = date(2024, 1, 1)
         db.commit()
         db.close()
+
+def test_partial_year_rounds_to_two_decimals(lb, database, identities):
+    """9.5 x 21 / 12 = 16.625 -> 16.63 (ROUND_HALF_UP)."""
+    from app.models.employee import Employee
+    from sqlalchemy.orm import Session
+
+    emp = identities["employee"]
+    db = Session(bind=database)
+    try:
+        e = db.query(Employee).filter(Employee.id == emp["employee_id"]).first()
+        e.hired_on = date(2026, 3, 15)
+        e.left_on = None
+        e.annual_entitlement_days = 21
+        db.commit()
+        assert lb.entitlement(db, e, 2026) == Decimal("16.63")
+    finally:
+        e.hired_on = date(2024, 1, 1)
+        db.commit()
+        db.close()

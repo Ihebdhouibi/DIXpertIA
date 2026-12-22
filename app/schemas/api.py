@@ -398,6 +398,7 @@ class EmployeeOut(BaseModel):
     jobTitle: Optional[str] = None
     role: str
     hiredOn: date
+    leftOn: Optional[date] = None
     employmentStatus: str
     annualEntitlementDays: int
 
@@ -413,6 +414,7 @@ class EmployeeOut(BaseModel):
             jobTitle=row.job_title,
             role=user.role,
             hiredOn=row.hired_on,
+            leftOn=row.left_on,
             employmentStatus=getattr(status, "value", status),
             annualEntitlementDays=row.annual_entitlement_days,
         )

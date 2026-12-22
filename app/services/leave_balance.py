@@ -15,6 +15,7 @@ from calendar import monthrange
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from decimal import ROUND_HALF_UP
 
 from app.models.employee import Employee
 from app.models.leaves import LeaveMovement, LeaveRequest, LeaveStatus, LeaveType, LeaveSettings, PublicHoliday
@@ -133,6 +134,14 @@ def entitlement(db: Session, employee: Employee, year: int) -> Decimal:
     A stored ACCRUAL (from #121's migration or an admin correction) is
     frozen and used. Every other year computes at read time:
     months_worked x annual_entitlement_days / 12. No auto-insert.
+
+    The accrual covers the whole year — hire -> 31 Dec, or -> left_on —
+    not only the months up to today. An employee hired on 1 Jan with a
+    21-day contract accrues 21 days on 1 Jan, not gradually through the
+    year. Same figures as #121, and it lets employees plan leave ahead.
+
+    Rounded to 2 decimals (ROUND_HALF_UP, matching numeric(5, 2)):
+    9.5 x 21 / 12 = 16.625 -> 16.63.
     """
     if year < employee.hired_on.year:
         return Decimal(0)
@@ -143,7 +152,7 @@ def entitlement(db: Session, employee: Employee, year: int) -> Decimal:
                    * Decimal(employee.annual_entitlement_days) / Decimal(12))
 
     others = _ledger_sum_non_accrual(db, employee.id, year)
-    return accrual + others
+    return (accrual + others).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _recorded_accrual(db: Session, employee_id: int, year: int) -> Decimal | None:

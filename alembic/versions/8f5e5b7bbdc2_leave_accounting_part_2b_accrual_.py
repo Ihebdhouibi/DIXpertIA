@@ -21,11 +21,18 @@ def upgrade():
                   CHECK (left_on IS NULL OR left_on >= hired_on)""")
     # Delete 2a's auto-inserted ACCRUAL rows so those years compute at read
     # time with proration. #121's migrated rows and admin ACCRUALs stay frozen.
+    # The append-only trigger from 2a refuses DELETE. It exists so the
+    # application cannot rewrite history — a schema migration removing 2a's
+    # transitional auto-insert rows is deliberate, not an application write.
+    # CI passed only because the test DB is empty at migration time; any
+    # database that still has 2a rows would abort here without this.
+    op.execute("ALTER TABLE leave_movements DISABLE TRIGGER leave_movements_no_modify")
     op.execute("""
         DELETE FROM leave_movements
         WHERE kind = 'ACCRUAL'
           AND reason = 'auto-recorded from annual_entitlement_days'
     """)
+    op.execute("ALTER TABLE leave_movements ENABLE TRIGGER leave_movements_no_modify")
 
 
 def downgrade():
