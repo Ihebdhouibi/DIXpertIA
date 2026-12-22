@@ -105,20 +105,24 @@ def test_sick_and_unpaid_leave_are_counted_not_capped(client, database, employee
 # --- The entitlement of a year ----------------------------------------------------------
 
 @pytest.mark.identity("employee")
-def test_the_year_is_recorded_on_first_read_then_fixed(client, database, employee):
-    assert recorded(database, employee["employee_id"]) is None
-    assert balance(client, employee)["entitlement"] == ENTITLEMENT
-    assert recorded(database, employee["employee_id"]) == ENTITLEMENT
-
+def test_a_migrated_year_is_frozen_a_new_year_recomputes(client, database, employee):
+    """Design (a) from #254: a stored ACCRUAL is frozen; years without one
+    compute at read time from months_worked x annual_entitlement_days / 12."""
+    with database.begin() as c:
+        c.execute(text(
+            "INSERT INTO leave_movements "
+            "(employee_id, year, type_conge, kind, days, effective_date, reason) "
+            "VALUES (:e, 2025, 'PAYE', 'ACCRUAL', 21, '2025-01-01', "
+            "'migrated from leave_entitlements (#121)')"),
+            {"e": employee["employee_id"]})
     with database.begin() as c:
         c.execute(text("UPDATE employees SET annual_entitlement_days = 30 WHERE id = :e"),
                   {"e": employee["employee_id"]})
     try:
-        # A recorded year keeps its figure; a future one shows the new figure, unrecorded.
-        assert balance(client, employee)["entitlement"] == ENTITLEMENT
-        future = date.today().year + 1
-        assert balance(client, employee, year=future)["entitlement"] == 30
-        assert recorded(database, employee["employee_id"], future) is None
+        # 2025: stored ACCRUAL -> frozen
+        assert balance(client, employee, year=2025)["entitlement"] == 21
+        # 2026: no stored ACCRUAL -> read-time formula at the new rate
+        assert balance(client, employee)["entitlement"] == 30
     finally:
         with database.begin() as c:
             c.execute(text("UPDATE employees SET annual_entitlement_days = :d WHERE id = :e"),
