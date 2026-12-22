@@ -11,10 +11,11 @@ The rules of this first version, written on #121:
 
 from datetime import date, timedelta
 from decimal import Decimal
+from calendar import monthrange
 
-from sqlalchemy import func, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+from decimal import ROUND_HALF_UP
 
 from app.models.employee import Employee
 from app.models.leaves import LeaveMovement, LeaveRequest, LeaveStatus, LeaveType, LeaveSettings, PublicHoliday
@@ -49,6 +50,35 @@ def leave_days(
         total -= Decimal("0.5")
     if end_half and counts(end) and not (start == end and start_half):
         total -= Decimal("0.5")
+    return total
+
+
+def months_worked(employee: Employee, year: int) -> Decimal:
+    """Months the employee worked in `year`, as a Decimal.
+
+    0.5 if present >= 15 days of the month, 1 if the whole month,
+    0 for a year entirely before hire or after leaving.
+    """
+    start = max(date(year, 1, 1), employee.hired_on)
+    end = min(date(year, 12, 31), employee.left_on or date(year, 12, 31))
+    if end < start:
+        return Decimal(0)
+
+    total = Decimal(0)
+    y, m = start.year, start.month
+    while (y, m) <= (end.year, end.month):
+        last = monthrange(y, m)[1]
+        first_day = start.day if (y, m) == (start.year, start.month) else 1
+        last_day = end.day if (y, m) == (end.year, end.month) else last
+        present = last_day - first_day + 1
+        if present >= last:
+            total += 1
+        elif present >= 15:
+            total += Decimal("0.5")
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
     return total
 
 
@@ -97,58 +127,54 @@ def request_durations(db: Session, requests: list[LeaveRequest]) -> dict[int, fl
         out[r.id] = float(total)
     return out
 
-def _has_accrual(db: Session, employee_id: int, year: int) -> bool:
-    return db.query(LeaveMovement.id).filter(
-        LeaveMovement.employee_id == employee_id,
-        LeaveMovement.year == year,
-        LeaveMovement.type_conge == LeaveType.PAYE,
-        LeaveMovement.kind == "ACCRUAL",
-    ).first() is not None
-
 
 def entitlement(db: Session, employee: Employee, year: int) -> Decimal:
-    """The paid leave of `employee` for `year`, from the ledger.
+    """Paid leave for `year`, design (a) from #254.
 
-    A year already recorded keeps its figure: the sum of its movements.
-    The current or a past year not recorded yet is recorded now, as one ACCRUAL
-    from `annual_entitlement_days` (2b will switch to read-time accrual; the
-    ledger shape is unchanged). A future year is not recorded: it shows
-    annual_entitlement_days plus any non-ACCRUAL movement already on it, so
-    an admin ADJUSTMENT on a future year is not lost. Before hire: zero.
+    A stored ACCRUAL (from #121's migration or an admin correction) is
+    frozen and used. Every other year computes at read time:
+    months_worked x annual_entitlement_days / 12. No auto-insert.
+
+    The accrual covers the whole year — hire -> 31 Dec, or -> left_on —
+    not only the months up to today. An employee hired on 1 Jan with a
+    21-day contract accrues 21 days on 1 Jan, not gradually through the
+    year. Same figures as #121, and it lets employees plan leave ahead.
+
+    Rounded to 2 decimals (ROUND_HALF_UP, matching numeric(5, 2)):
+    9.5 x 21 / 12 = 16.625 -> 16.63.
     """
     if year < employee.hired_on.year:
         return Decimal(0)
 
-    if year > date.today().year:
-        # Future year: virtual ACCRUAL (not recorded), plus whatever real
-        # movements (CARRY_OVER, ADJUSTMENT) already exist for it.
-        total = _ledger_sum(db, employee.id, year)
-        if not _has_accrual(db, employee.id, year):
-            total += Decimal(employee.annual_entitlement_days)
-        return total
+    accrual = _recorded_accrual(db, employee.id, year)
+    if accrual is None:
+        accrual = (months_worked(employee, year)
+                   * Decimal(employee.annual_entitlement_days) / Decimal(12))
 
-    if not _has_accrual(db, employee.id, year):
-        # First read of a past/current year: record the year's ACCRUAL.
-        db.execute(insert(LeaveMovement).values(
-            employee_id=employee.id, year=year, type_conge=LeaveType.PAYE,
-            kind="ACCRUAL", days=Decimal(employee.annual_entitlement_days),
-            effective_date=date(year, 1, 1),
-            reason="auto-recorded from annual_entitlement_days",
-        ).on_conflict_do_nothing(
-            index_elements=["employee_id", "year", "type_conge"],
-            index_where=text("kind = 'ACCRUAL'"),
-        ))
-        db.commit()
-    return _ledger_sum(db, employee.id, year)
+    others = _ledger_sum_non_accrual(db, employee.id, year)
+    return (accrual + others).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-def _ledger_sum(db: Session, employee_id: int, year: int) -> Decimal:
-    return Decimal(
-        db.query(func.coalesce(func.sum(LeaveMovement.days), 0)).filter(
-            LeaveMovement.employee_id == employee_id,
-            LeaveMovement.year == year,
-            LeaveMovement.type_conge == LeaveType.PAYE,
-        ).scalar() or 0
-    )
+
+def _recorded_accrual(db: Session, employee_id: int, year: int) -> Decimal | None:
+    """The year's stored ACCRUAL, if any (frozen value)."""
+    row = db.query(func.sum(LeaveMovement.days)).filter(
+        LeaveMovement.employee_id == employee_id,
+        LeaveMovement.year == year,
+        LeaveMovement.type_conge == LeaveType.PAYE,
+        LeaveMovement.kind == "ACCRUAL",
+    ).scalar()
+    return Decimal(row) if row else None
+
+
+def _ledger_sum_non_accrual(db: Session, employee_id: int, year: int) -> Decimal:
+    """ADJUSTMENT + CARRY_OVER for the year — added on top of the accrual."""
+    row = db.query(func.coalesce(func.sum(LeaveMovement.days), 0)).filter(
+        LeaveMovement.employee_id == employee_id,
+        LeaveMovement.year == year,
+        LeaveMovement.type_conge == LeaveType.PAYE,
+        LeaveMovement.kind != "ACCRUAL",
+    ).scalar() or 0
+    return Decimal(row)
 
 
 def balances(db: Session, employee: Employee, year: int) -> list[dict]:
