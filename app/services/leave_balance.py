@@ -12,32 +12,23 @@ The rules of this first version, written on #121:
 from datetime import date, timedelta
 from decimal import Decimal
 from calendar import monthrange
-import os
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert
 from decimal import ROUND_HALF_UP
 
 from app.models.employee import Employee
 from app.models.leaves import LeaveMovement, LeaveRequest, LeaveStatus, LeaveType, LeaveSettings, PublicHoliday
-
+from app.core.config import settings
 
 WORKING_WEEKS = {"MON_FRI": frozenset(range(5)), "MON_SAT": frozenset(range(6))}
-
-
-def _carry_over_cap_days() -> Decimal:
-    return Decimal(os.getenv("LEAVE_CARRY_OVER_CAP_DAYS", "12"))
-
-
-def _carry_over_expiry_months() -> int:
-    return int(os.getenv("LEAVE_CARRY_OVER_EXPIRY_MONTHS", "3"))
 
 
 def _expiry_date(year: int) -> date:
     """Last day of `year`'s (M)-th month — CARRY_OVER for `year` expires then."""
     from calendar import monthrange
-    months = _carry_over_expiry_months()
+    months = settings.LEAVE_CARRY_OVER_EXPIRY_MONTHS
     if months <= 0:
         return date(year, 1, 1)
     if months > 12:
@@ -187,20 +178,60 @@ def _recorded_accrual(db: Session, employee_id: int, year: int) -> Decimal | Non
 
 
 def _ledger_sum_non_accrual(db: Session, employee_id: int, year: int) -> Decimal:
-    """ADJUSTMENT + non-expired CARRY_OVER for the year."""
+    """ADJUSTMENT + effective CARRY_OVER for the year.
+
+    A CARRY_OVER row past `valid_until` still counts the days actually taken
+    before expiry (FIFO — carry-over consumed first). Only the *unused*
+    part expired; do not remove it from the balance, it just never was
+    added.
+    """
     today = date.today()
-    row = db.query(func.coalesce(func.sum(LeaveMovement.days), 0)).filter(
+
+    adj = db.query(func.coalesce(func.sum(LeaveMovement.days), 0)).filter(
         LeaveMovement.employee_id == employee_id,
         LeaveMovement.year == year,
         LeaveMovement.type_conge == LeaveType.PAYE,
-        LeaveMovement.kind != "ACCRUAL",
-        or_(
-            LeaveMovement.kind != "CARRY_OVER",
-            LeaveMovement.valid_until.is_(None),
-            LeaveMovement.valid_until >= today,
-        ),
+        LeaveMovement.kind == "ADJUSTMENT",
     ).scalar() or 0
-    return Decimal(row)
+
+    carry_rows = db.query(LeaveMovement).filter(
+        LeaveMovement.employee_id == employee_id,
+        LeaveMovement.year == year,
+        LeaveMovement.type_conge == LeaveType.PAYE,
+        LeaveMovement.kind == "CARRY_OVER",
+    ).all()
+    carry_total = Decimal(0)
+    for row in carry_rows:
+        if row.valid_until is None or row.valid_until >= today:
+            carry_total += Decimal(row.days)
+        else:
+            used_before_expiry = _days_taken_up_to(db, employee_id, year, row.valid_until)
+            carry_total += min(Decimal(row.days), used_before_expiry)
+
+    return Decimal(adj) + carry_total
+
+
+def _days_taken_up_to(db: Session, employee_id: int, year: int, cutoff: date) -> Decimal:
+    """Approved paid-leave days in `year` up to and including `cutoff`."""
+    holidays, week = settings_for(db, year)
+    requests = db.query(LeaveRequest).filter(
+        LeaveRequest.employee_id == employee_id,
+        LeaveRequest.date_debut <= cutoff,
+        LeaveRequest.date_fin >= date(year, 1, 1),
+        LeaveRequest.statut == LeaveStatus.APPROUVE,
+        LeaveRequest.type_conge == LeaveType.PAYE,
+    ).all()
+    total = Decimal(0)
+    for r in requests:
+        sub_start = max(r.date_debut, date(year, 1, 1))
+        sub_end = min(r.date_fin, cutoff)
+        if sub_end >= sub_start:
+            total += leave_days(
+                sub_start, sub_end, holidays, week,
+                start_half=r.start_half and sub_start == r.date_debut,
+                end_half=r.end_half and sub_end == r.date_fin,
+            )
+    return total
 
 def _year_is_closed(db: Session, employee_id: int, year: int) -> bool:
     """A year is closed when a CARRY_OVER row for the following year exists."""
@@ -239,22 +270,14 @@ def _approved_days(db: Session, employee_id: int, year: int) -> Decimal:
 
 
 def _close_year(db: Session, employee: Employee, year: int) -> None:
-    """Record `year`'s leftover as a CARRY_OVER row for year+1.
-
-    Simple formula: leftover = entitlement(year) - approved(year). The year's
-    entitlement is the read-time total (accrual + non-expired carry-in +
-    adjustments); carry-in from year-1 is expired by year-end anyway, so it
-    does not contribute to the leftover — that matches "use it by 31 March".
-    If the leftover is zero, a zero-day CARRY_OVER row still marks the year
-    as closed (days <> 0 relaxed for CARRY_OVER for this case).
-    """
+    """Record `year`'s leftover as a CARRY_OVER row for year+1."""
     if _year_is_closed(db, employee.id, year):
         return
+
     total = entitlement(db, employee, year)
     approved = _approved_days(db, employee.id, year)
     leftover = max(total - approved, Decimal(0))
-    carried = min(leftover, _carry_over_cap_days())
-
+    carried = min(leftover, Decimal(settings.LEAVE_CARRY_OVER_CAP_DAYS))
     db.execute(insert(LeaveMovement).values(
         employee_id=employee.id,
         year=year + 1,
@@ -264,6 +287,9 @@ def _close_year(db: Session, employee: Employee, year: int) -> None:
         effective_date=date(year + 1, 1, 1),
         valid_until=_expiry_date(year + 1),
         reason=f"year-end carry-over from {year}",
+    ).on_conflict_do_nothing(
+        index_elements=["employee_id", "year", "type_conge"],
+        index_where=text("kind = 'CARRY_OVER'"),
     ))
     db.commit()
 

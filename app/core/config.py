@@ -121,6 +121,11 @@ class Settings:
     REMINDER_REVIEW_DAYS: int = _positive_int("REMINDER_REVIEW_DAYS", 2)
     REMINDER_REJECTED_DAYS: int = _positive_int("REMINDER_REJECTED_DAYS", 2)
     REMINDER_APPROVED_DAYS: int = _positive_int("REMINDER_APPROVED_DAYS", 1)
+    # Leave carry-over (#254 part 2c). Cap: unused days above this are
+    # forfeited at year end. Expiry: carried days must be used by the end of
+    # month M of the target year (M=3 → 31 March, M=12 → 31 December).
+    LEAVE_CARRY_OVER_CAP_DAYS: int = _positive_int("LEAVE_CARRY_OVER_CAP_DAYS", 12)
+    LEAVE_CARRY_OVER_EXPIRY_MONTHS: int = _positive_int("LEAVE_CARRY_OVER_EXPIRY_MONTHS", 3)
 
     # The public contact form (#98). Every enquiry is stored and notified to the
     # admins; it is also e-mailed to CONTACT_INBOX once that is set, together

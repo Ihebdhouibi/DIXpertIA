@@ -59,8 +59,11 @@ def test_entitlement_minus_approved_days_with_pending_apart(client, database, em
     leave(database, employee["employee_id"], "2026-02-02", "2026-02-06")                  # Mon-Fri: 5
     leave(database, employee["employee_id"], "2026-03-02", "2026-03-03", status="EN_ATTENTE")  # 2
     paid = balance(client, employee)
-    assert paid == {"type": "paye", "entitlement": 21, "approvedDays": 5,
-                    "pendingDays": 2, "availableDays": 16, "carriedDays": None}
+    # 2c: entitlement = 21 accrual + 5 effective carry (the 5 approved days in
+    # February consume 5 of the 12 carried from 2025, before the 31 March expiry).
+    # availableDays = 26 - 5 = 21.
+    assert paid == {"type": "paye", "entitlement": 26, "approvedDays": 5,
+                    "pendingDays": 2, "availableDays": 21, "carriedDays": None}
 
 @pytest.mark.identity("employee")
 def test_weekends_are_not_counted(client, database, employee):
@@ -177,8 +180,10 @@ def test_the_year_is_bounded(client, employee, year):
 def test_the_admin_sees_an_employees_balance(client, database, identities):
     leave(database, identities["employee"]["employee_id"], "2026-02-02", "2026-02-06")
     paid = balance(client, identities["admin"], employee_id=identities["employee"]["employee_id"])
-    assert (paid["entitlement"], paid["approvedDays"]) == (ENTITLEMENT, 5)
-
+    # 2c: the past years are closed lazily on this read, so 2025 carries 12 days
+    # into 2026; the 5 approved days in Feb 2026 consume 5 of those before the
+    # 31 March expiry — entitlement is 21 accrual + 5 effective carry = 26.
+    assert (paid["entitlement"], paid["approvedDays"]) == (ENTITLEMENT + 5, 5)
 
 @pytest.mark.identity("employee")
 def test_an_employee_may_name_their_own_record(client, employee):

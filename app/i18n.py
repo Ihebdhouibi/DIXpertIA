@@ -139,6 +139,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "en": "This account has no employee record, so it cannot request leave.",
         "fr": "Ce compte n'a pas de fiche employé : il ne peut pas demander de congé."},
     "leave.not_found": {"en": "Leave request not found", "fr": "Demande de congé introuvable"},
+    "leave.year_closed": {"en": "This leave request is in a closed year and cannot be approved",
+                          "fr": "Cette demande de congé porte sur une année clôturée et ne peut pas être approuvée"},
     "employee.already_exists": {
         "en": "This user already has an employee record.",
         "fr": "Cet utilisateur a déjà une fiche employé."},

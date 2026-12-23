@@ -938,6 +938,14 @@ def approve_leave_request(req_id: int, admin: User = Depends(require_admin), db:
     leave = db.query(LeaveRequest).filter(LeaveRequest.id == req_id).first()
     if not leave:
         raise ApiError(404, "leave.not_found")
+
+    # A closed year has its CARRY_OVER computed lazily once and the ledger
+    # is append-only — approving a leave request of that year afterwards
+    # would leave the row stale. Refuse rather than silently corrupt.
+    for y in {leave.date_debut.year, leave.date_fin.year}:
+        if leave_balance._year_is_closed(db, leave.employee_id, y):
+            raise ApiError(409, "leave.year_closed")
+
     record_event(db, "leave_request.approved", "leave_request", leave.id,
                  before={"statut": leave.statut}, after={"statut": LeaveStatus.APPROUVE})
     leave.statut = LeaveStatus.APPROUVE

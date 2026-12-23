@@ -30,6 +30,14 @@ def upgrade():
                   ADD CONSTRAINT ck_leave_movements_valid_until_carry_over
                   CHECK (valid_until IS NULL OR kind = 'CARRY_OVER')""")
 
+    # One CARRY_OVER per (employee, year, type_conge), same as ACCRUAL.
+    # Lets _close_year use ON CONFLICT DO NOTHING without a race.
+    op.execute("""
+        CREATE UNIQUE INDEX uq_leave_movements_carry_over
+          ON leave_movements (employee_id, year, type_conge)
+          WHERE kind = 'CARRY_OVER'
+    """)
+
     # Relax days <> 0 for CARRY_OVER so a year with no leftover can still be
     # closed (a zero-day row marks it).
     op.execute("ALTER TABLE leave_movements DROP CONSTRAINT ck_leave_movements_nonzero")
@@ -52,6 +60,7 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("DROP INDEX uq_leave_movements_carry_over")
     op.execute("DROP POLICY IF EXISTS leave_movements_create_own_carry_over ON leave_movements")
     op.execute("ALTER TABLE leave_movements DROP CONSTRAINT ck_leave_movements_nonzero")
     op.execute("""ALTER TABLE leave_movements

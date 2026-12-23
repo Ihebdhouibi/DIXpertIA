@@ -151,6 +151,12 @@ class LeaveMovement(Base):
                         name="ck_leave_movements_nonzero"),
         CheckConstraint("valid_until IS NULL OR kind = 'CARRY_OVER'",
                         name="ck_leave_movements_valid_until_carry_over"),
+        Index(
+            "uq_leave_movements_carry_over",
+            "employee_id", "year", "type_conge",
+            unique=True,
+            postgresql_where=text("kind = 'CARRY_OVER'"),
+        ),
     )
 
 class PublicHoliday(Base):
