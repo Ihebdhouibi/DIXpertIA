@@ -129,6 +129,9 @@ class LeaveMovement(Base):
     reason = Column(Text, nullable=True)                        # required for ADJUSTMENT
     created_by = Column(String, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # CARRY_OVER only: the balance excludes a row past this date (expiry,
+    # 31 March of the following year by default).
+    valid_until = Column(Date, nullable=True)
 
     __table_args__ = (
         CheckConstraint("kind IN ('ACCRUAL', 'CARRY_OVER', 'ADJUSTMENT')",
@@ -144,6 +147,10 @@ class LeaveMovement(Base):
             unique=True,
             postgresql_where=text("kind = 'ACCRUAL'"),
         ),
+        CheckConstraint("days <> 0 OR kind = 'CARRY_OVER'",
+                        name="ck_leave_movements_nonzero"),
+        CheckConstraint("valid_until IS NULL OR kind = 'CARRY_OVER'",
+                        name="ck_leave_movements_valid_until_carry_over"),
     )
 
 class PublicHoliday(Base):
