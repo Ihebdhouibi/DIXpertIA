@@ -59,8 +59,8 @@ def test_entitlement_minus_approved_days_with_pending_apart(client, database, em
     leave(database, employee["employee_id"], "2026-02-02", "2026-02-06")                  # Mon-Fri: 5
     leave(database, employee["employee_id"], "2026-03-02", "2026-03-03", status="EN_ATTENTE")  # 2
     paid = balance(client, employee)
-    assert paid == {"type": "paye", "entitlement": 21, "approvedDays": 5, "pendingDays": 2, "availableDays": 16}
-
+    assert paid == {"type": "paye", "entitlement": 21, "approvedDays": 5,
+                    "pendingDays": 2, "availableDays": 16, "carriedDays": None}
 
 @pytest.mark.identity("employee")
 def test_weekends_are_not_counted(client, database, employee):
@@ -106,8 +106,9 @@ def test_sick_and_unpaid_leave_are_counted_not_capped(client, database, employee
 
 @pytest.mark.identity("employee")
 def test_a_migrated_year_is_frozen_a_new_year_recomputes(client, database, employee):
-    """Design (a) from #254: a stored ACCRUAL is frozen; years without one
-    compute at read time from months_worked x annual_entitlement_days / 12."""
+    """Design (a): a stored ACCRUAL is used as-is; a year without one
+    computes at read time. Under 2c, 2025 is also closed (past year), so
+    balance(2025) shows availableDays=0, carriedDays=12."""
     with database.begin() as c:
         c.execute(text(
             "INSERT INTO leave_movements "
@@ -119,9 +120,26 @@ def test_a_migrated_year_is_frozen_a_new_year_recomputes(client, database, emplo
         c.execute(text("UPDATE employees SET annual_entitlement_days = 30 WHERE id = :e"),
                   {"e": employee["employee_id"]})
     try:
-        # 2025: stored ACCRUAL -> frozen
-        assert balance(client, employee, year=2025)["entitlement"] == 21
-        # 2026: no stored ACCRUAL -> read-time formula at the new rate
+        # 2025: past year -> first read closes it. availableDays = 0,
+        # carriedDays = 12 (cap N=12). entitlement for a closed year is
+        # approved + carried (0 + 12 = 12), not the raw stored ACCRUAL.
+        b2025 = balance(client, employee, year=2025)
+        assert b2025["availableDays"] == 0
+        assert b2025["carriedDays"] == 12
+
+        # Design (a) direct check: entitlement() still returns the stored
+        # ACCRUAL of 21, not the current rate 30.
+        from app.models.employee import Employee
+        from app.services import leave_balance as lb
+        from sqlalchemy.orm import Session
+        db = Session(bind=database)
+        try:
+            e = db.query(Employee).filter(Employee.id == employee["employee_id"]).first()
+            assert lb.entitlement(db, e, 2025) == 21
+        finally:
+            db.close()
+
+        # 2026: open year, no stored ACCRUAL -> read-time formula at 30.
         assert balance(client, employee)["entitlement"] == 30
     finally:
         with database.begin() as c:
