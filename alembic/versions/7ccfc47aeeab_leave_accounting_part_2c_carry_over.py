@@ -62,6 +62,12 @@ def upgrade():
 def downgrade():
     op.execute("DROP INDEX uq_leave_movements_carry_over")
     op.execute("DROP POLICY IF EXISTS leave_movements_create_own_carry_over ON leave_movements")
+    # Zero-day CARRY_OVER rows (closed years with nothing to carry) would
+    # break the restored days <> 0 check. The ledger is append-only, so the
+    # trigger is disabled for this one cleanup, as in 8f5e5b7bbdc2.
+    op.execute("ALTER TABLE leave_movements DISABLE TRIGGER leave_movements_no_modify")
+    op.execute("DELETE FROM leave_movements WHERE kind = 'CARRY_OVER' AND days = 0")
+    op.execute("ALTER TABLE leave_movements ENABLE TRIGGER leave_movements_no_modify")
     op.execute("ALTER TABLE leave_movements DROP CONSTRAINT ck_leave_movements_nonzero")
     op.execute("""ALTER TABLE leave_movements
                   ADD CONSTRAINT ck_leave_movements_nonzero CHECK (days <> 0)""")

@@ -237,3 +237,60 @@ def test_approving_a_request_in_a_closed_year_is_refused(client, database, ident
                     headers=identities["admin"]["headers"])
     assert r.status_code == 409, r.text
     assert r.json()["code"] == "leave.year_closed"
+
+
+@pytest.mark.identity("admin")
+def test_a_year_with_a_pending_request_stays_open_until_decided(client, database, identities):
+    """A December request still pending on the first read of the new year
+    keeps that year open: it can still be approved, and the first read after
+    the decision closes the year with those days counted."""
+    from app.core.identity import set_identity
+
+    emp = identities["employee"]
+    eid = emp["employee_id"]
+    with database.begin() as c:
+        c.execute(text("UPDATE employees SET hired_on = '2025-01-01' WHERE id = :e"),
+                  {"e": eid})
+    try:
+        with database.begin() as c:
+            # 10 working days approved in February 2025
+            c.execute(text(
+                "INSERT INTO leave_requests "
+                "(employee_id, date_debut, date_fin, type_conge, statut, valide_par_id) "
+                "VALUES (:e, '2025-02-03', '2025-02-14', 'PAYE', 'APPROUVE', 'TEST-ADMIN')"),
+                {"e": eid})
+            # Mon 29 - Wed 31 December 2025: 3 working days, still pending
+            c.execute(text(
+                "INSERT INTO leave_requests "
+                "(employee_id, date_debut, date_fin, type_conge, statut) "
+                "VALUES (:e, '2025-12-29', '2025-12-31', 'PAYE', 'EN_ATTENTE')"),
+                {"e": eid})
+            rid = c.execute(text(
+                "SELECT currval(pg_get_serial_sequence('leave_requests', 'id'))")).scalar()
+
+        def carry_rows():
+            with database.connect() as c:
+                return c.execute(text(
+                    "SELECT days FROM leave_movements "
+                    "WHERE employee_id = :e AND year = 2026 AND kind = 'CARRY_OVER'"),
+                    {"e": eid}).scalars().all()
+
+        # 1. First read of 2026: 2025 has a pending request, so it stays open.
+        set_identity(emp["user_id"], "employee")
+        _bal(client, emp, 2026)
+        assert carry_rows() == []
+
+        # 2. The admin can still approve it.
+        set_identity(identities["admin"]["user_id"], "admin")
+        r = client.post(f"/api/leave-requests/{rid}/approve",
+                        headers=identities["admin"]["headers"])
+        assert r.status_code == 200, r.text
+
+        # 3. Next read closes 2025 with the 3 December days counted: 21 - 10 - 3 = 8.
+        set_identity(emp["user_id"], "employee")
+        _bal(client, emp, 2026)
+        assert [Decimal(d) for d in carry_rows()] == [Decimal(8)]
+    finally:
+        with database.begin() as c:
+            c.execute(text("UPDATE employees SET hired_on = '2024-01-01' WHERE id = :e"),
+                      {"e": eid})

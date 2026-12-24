@@ -27,7 +27,6 @@ WORKING_WEEKS = {"MON_FRI": frozenset(range(5)), "MON_SAT": frozenset(range(6))}
 
 def _expiry_date(year: int) -> date:
     """Last day of `year`'s (M)-th month — CARRY_OVER for `year` expires then."""
-    from calendar import monthrange
     months = settings.LEAVE_CARRY_OVER_EXPIRY_MONTHS
     if months <= 0:
         return date(year, 1, 1)
@@ -294,12 +293,33 @@ def _close_year(db: Session, employee: Employee, year: int) -> None:
     db.commit()
 
 
+def _has_pending_paid_leave(db: Session, employee_id: int, year: int) -> bool:
+    """True when a paid-leave request touching `year` still awaits a decision."""
+    return db.query(LeaveRequest.id).filter(
+        LeaveRequest.employee_id == employee_id,
+        LeaveRequest.date_debut <= date(year, 12, 31),
+        LeaveRequest.date_fin >= date(year, 1, 1),
+        LeaveRequest.type_conge == LeaveType.PAYE,
+        LeaveRequest.statut == LeaveStatus.EN_ATTENTE,
+    ).first() is not None
+
+
 def _close_all_past_years(db: Session, employee: Employee) -> None:
-    """Close every year strictly before today — lazy, no scheduled job."""
+    """Close every year strictly before today — lazy, no scheduled job.
+
+    A year with a paid-leave request still pending is left open, so the
+    request can still be approved (approval is refused once its year is
+    closed). The loop stops there: a later year cannot be closed before the
+    carry-over coming into it is known. The first read after the last
+    decision closes the year with the approved days counted.
+    """
     today_year = date.today().year
     for y in range(employee.hired_on.year, today_year):
-        if not _year_is_closed(db, employee.id, y):
-            _close_year(db, employee, y)
+        if _year_is_closed(db, employee.id, y):
+            continue
+        if _has_pending_paid_leave(db, employee.id, y):
+            return
+        _close_year(db, employee, y)
 
 
 def balances(db: Session, employee: Employee, year: int) -> list[dict]:
