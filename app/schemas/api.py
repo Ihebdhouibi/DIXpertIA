@@ -522,6 +522,7 @@ class LeaveBalanceOut(BaseModel):
     approvedDays: float = 0.0
     pendingDays: float = 0.0
     availableDays: float = 0.0
+    carriedDays: Optional[float] = None
 
 class LeaveBalancesOut(BaseModel):
     """The list of all leave balances for a given year."""

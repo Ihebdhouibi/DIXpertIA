@@ -52,7 +52,7 @@ from app.core.security import (
 import app.models  # noqa: F401
 from app.routers import leave_admin
 from app.models.user import User
-from app.models.leaves import LeaveRequest, LeaveStatus
+from app.models.leaves import LeaveRequest, LeaveStatus, LeaveType
 from app.models.payroll import Payslip
 from app.models.employee import Employee
 from app.routers import accounting, audit, contact, dashboard, demos, invoicing, mfa as mfa_router, notifications
@@ -938,6 +938,17 @@ def approve_leave_request(req_id: int, admin: User = Depends(require_admin), db:
     leave = db.query(LeaveRequest).filter(LeaveRequest.id == req_id).first()
     if not leave:
         raise ApiError(404, "leave.not_found")
+
+    # A closed year has its CARRY_OVER computed lazily once and the ledger
+    # is append-only — approving a leave request of that year afterwards
+    # would leave the row stale. Refuse rather than silently corrupt.
+    # Only paid leave feeds the carry-over; a year is not closed while one of
+    # its paid requests is pending, so in practice this is a safety net.
+    if leave.type_conge == LeaveType.PAYE:
+        for y in {leave.date_debut.year, leave.date_fin.year}:
+            if leave_balance._year_is_closed(db, leave.employee_id, y):
+                raise ApiError(409, "leave.year_closed")
+
     record_event(db, "leave_request.approved", "leave_request", leave.id,
                  before={"statut": leave.statut}, after={"statut": LeaveStatus.APPROUVE})
     leave.statut = LeaveStatus.APPROUVE
