@@ -5,6 +5,7 @@ import re
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Literal, Optional
 from fastapi import FastAPI, Depends, Query, Request, Response
 from fastapi.security import OAuth2PasswordBearer
@@ -24,6 +25,9 @@ from app.schemas.api import (
     HealthOut,
     ActivationSentOut,
     EmployeeOut,
+    EmployeeUpdate,
+    LeaveMovementCreate,
+    LeaveMovementOut,
     LoginOut,
     MessageOut,
     UserCreatedOut,
@@ -52,7 +56,7 @@ from app.core.security import (
 import app.models  # noqa: F401
 from app.routers import leave_admin
 from app.models.user import User
-from app.models.leaves import LeaveRequest, LeaveStatus, LeaveType
+from app.models.leaves import LeaveMovement, LeaveRequest, LeaveStatus, LeaveType
 from app.models.payroll import Payslip
 from app.models.employee import Employee
 from app.routers import accounting, audit, contact, dashboard, demos, invoicing, mfa as mfa_router, notifications
@@ -1019,6 +1023,129 @@ def create_employee(req: EmployeeCreate, _admin: User = Depends(require_admin), 
 # it ever been called. The single handler is now app/routers/invoicing.py,
 # which is admin-only (#59).
 
+
+@app.patch('/api/employees/{employee_id}', response_model=EmployeeOut)
+def update_employee(
+    employee_id: int,
+    body: EmployeeUpdate,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Admin edits an employee's terms: left_on, annual_entitlement_days, job_title.
+
+    left_on must be >= hired_on (the DB CHECK is ck_employees_left_after_hire);
+    a violation is 422 employee.left_before_hire. Only fields present in the
+    body are changed; the audit records before/after of all three.
+    """
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not employee:
+        raise ApiError(404, "employee.not_found")
+
+    before = {
+        "left_on": employee.left_on.isoformat() if employee.left_on else None,
+        "annual_entitlement_days": employee.annual_entitlement_days,
+        "job_title": employee.job_title,
+    }
+    if body.leftOn is not None:
+        if body.leftOn < employee.hired_on:
+            raise ApiError(422, "employee.left_before_hire")
+        employee.left_on = body.leftOn
+    if body.annualEntitlementDays is not None:
+        employee.annual_entitlement_days = body.annualEntitlementDays
+    if body.jobTitle is not None:
+        employee.job_title = body.jobTitle
+
+    after = {
+        "left_on": employee.left_on.isoformat() if employee.left_on else None,
+        "annual_entitlement_days": employee.annual_entitlement_days,
+        "job_title": employee.job_title,
+    }
+    if before != after:
+        record_event(db, "employee.updated", "employee", employee.id,
+                     before=before, after=after)
+    db.commit()
+    db.refresh(employee)
+    return EmployeeOut.from_orm_row(employee)
+
+
+@app.get('/api/employees/{employee_id}/leave-movements', response_model=List[LeaveMovementOut])
+def list_leave_movements(
+    employee_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    year: Optional[int] = Query(None, ge=2000, le=2100),
+    kind: Optional[str] = Query(None),
+):
+    """Admin reads an employee's leave-movement ledger, newest first.
+
+    Filters: year (optional), kind (optional). The screen shows the history
+    of ACCRUAL, CARRY_OVER and ADJUSTMENT rows plus the row's reason and the
+    admin who created it (created_by).
+    """
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not employee:
+        raise ApiError(404, "employee.not_found")
+
+    q = db.query(LeaveMovement).filter(LeaveMovement.employee_id == employee_id)
+    if year is not None:
+        q = q.filter(LeaveMovement.year == year)
+    if kind is not None:
+        q = q.filter(LeaveMovement.kind == kind)
+    rows = q.order_by(LeaveMovement.effective_date.desc(), LeaveMovement.id.desc()).all()
+    return [LeaveMovementOut.from_orm_row(r) for r in rows]
+
+
+@app.post('/api/employees/{employee_id}/leave-movements',
+          status_code=201, response_model=LeaveMovementOut)
+def create_leave_movement(
+    employee_id: int,
+    body: LeaveMovementCreate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Admin records a manual ADJUSTMENT on an employee's leave ledger.
+
+    ACCRUAL and CARRY_OVER are system-managed (they are inserted by the
+    entitlement/close path) — this endpoint only creates ADJUSTMENT rows.
+
+    A closed year is refused (leave.year_closed), same as an approval after
+    close: the CARRY_OVER for next year was computed from the year's state
+    at close time and the ledger is append-only, so an adjustment afterwards
+    would leave a stale CARRY_OVER.
+    """
+    employee = db.query(Employee).filter(Employee.id == employee_id).first()
+    if not employee:
+        raise ApiError(404, "employee.not_found")
+
+    if leave_balance._year_is_closed(db, employee.id, body.year):
+        raise ApiError(409, "leave.year_closed")
+
+    days = Decimal(str(body.days)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if days == 0:
+        raise ApiError(422, "leave_movement.zero_days")
+    reason = (body.reason or "").strip()
+    if not reason:
+        raise ApiError(422, "leave_movement.reason_required")
+
+    effective = body.effectiveDate or date.today()
+    movement = LeaveMovement(
+        employee_id=employee.id,
+        year=body.year,
+        type_conge=LeaveType.PAYE,
+        kind="ADJUSTMENT",
+        days=days,
+        effective_date=effective,
+        reason=reason,
+        created_by=admin.id,
+    )
+    db.add(movement)
+    db.flush()
+    record_event(db, "leave_movement.created", "leave_movement", movement.id,
+                 after={"employee_id": employee.id, "year": body.year,
+                        "days": str(days), "reason": reason})
+    db.commit()
+    db.refresh(movement)
+    return LeaveMovementOut.from_orm_row(movement)
 
 
 @app.api_route('/logs', methods=['GET', 'POST', 'OPTIONS'])
