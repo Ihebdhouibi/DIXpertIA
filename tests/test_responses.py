@@ -75,7 +75,7 @@ def test_no_response_carries_a_secret(app, client, identities, database):
     submit(client, identities, invoice_id)
     signed_in = sign_in(client, f"real-hash@{DOMAIN}")
 
-    params = {"invoice_id": invoice_id, "month": date.today().strftime("%Y-%m")}
+    params = {"invoice_id": invoice_id, "month": date.today().strftime("%Y-%m"), "employee_id": 1}
     bodies = {"POST /api/users": pending.text, "POST /api/login": signed_in.text}
     for route in app.routes:
         if not (isinstance(route, APIRoute) and "GET" in route.methods and route.path.startswith("/api")):

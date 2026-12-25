@@ -144,6 +144,19 @@ CATALOG: dict[str, dict[str, str]] = {
     "employee.already_exists": {
         "en": "This user already has an employee record.",
         "fr": "Cet utilisateur a déjà une fiche employé."},
+    "employee.not_found": {"en": "Employee not found", "fr": "Employé introuvable"},
+    "employee.left_before_hire": {
+        "en": "The leaving date cannot be before the hire date",
+        "fr": "La date de sortie ne peut pas précéder la date d'embauche",
+    },
+    "leave_movement.zero_days": {
+        "en": "Adjustment days cannot be zero",
+        "fr": "Le nombre de jours d'ajustement ne peut pas être nul",
+    },
+    "leave_movement.reason_required": {
+        "en": "A reason is required for a manual adjustment",
+        "fr": "Un motif est obligatoire pour un ajustement manuel",
+    },
     "holiday.exists": {"en": "A public holiday already exists on that date",
                        "fr": "Un jour férié existe déjà à cette date"},
     "holiday.not_found": {"en": "Public holiday not found",

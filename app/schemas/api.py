@@ -420,6 +420,62 @@ class EmployeeOut(BaseModel):
         )
 
 
+class EmployeeUpdate(BaseModel):
+    """Admin edits to an employee's terms. All fields optional — only the
+    ones present are applied.
+
+    `leftOn` must be >= `hiredOn`; the DB CHECK enforces it and the route
+    turns a violation into 422 (employee.left_before_hire).
+    """
+    leftOn: Optional[date] = None
+    annualEntitlementDays: Optional[int] = None
+    jobTitle: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _entitlement_range(self) -> "EmployeeUpdate":
+        if self.annualEntitlementDays is not None and not (0 <= self.annualEntitlementDays <= 365):
+            raise ValueError("annualEntitlementDays must be between 0 and 365")
+        return self
+
+
+class LeaveMovementOut(BaseModel):
+    """One ledger row, for the admin screen's movement history."""
+    id: int
+    year: int
+    type: str                                  # 'paye' — enum value, same as LeaveBalanceOut.type
+    kind: str                                  # ACCRUAL / CARRY_OVER / ADJUSTMENT
+    days: float
+    effectiveDate: date
+    validUntil: Optional[date] = None
+    reason: Optional[str] = None
+    createdBy: Optional[str] = None
+    createdAt: datetime
+
+    @classmethod
+    def from_orm_row(cls, row) -> "LeaveMovementOut":
+        return cls(
+            id=row.id,
+            year=row.year,
+            type=row.type_conge.value if hasattr(row.type_conge, "value") else str(row.type_conge),
+            kind=row.kind,
+            days=float(row.days),
+            effectiveDate=row.effective_date,
+            validUntil=row.valid_until,
+            reason=row.reason,
+            createdBy=row.created_by,
+            createdAt=row.created_at,
+        )
+
+
+class LeaveMovementCreate(BaseModel):
+    """Admin creates a manual ADJUSTMENT. ACCRUAL and CARRY_OVER are
+    system-managed — this endpoint only records ADJUSTMENTs."""
+    year: int
+    days: float
+    reason: str
+    effectiveDate: Optional[date] = None
+
+
 class UserOut(BaseModel):
     """A login account.
 
@@ -523,6 +579,8 @@ class LeaveBalanceOut(BaseModel):
     pendingDays: float = 0.0
     availableDays: float = 0.0
     carriedDays: Optional[float] = None
+    expiredDays: Optional[float] = None
+
 
 class LeaveBalancesOut(BaseModel):
     """The list of all leave balances for a given year."""
