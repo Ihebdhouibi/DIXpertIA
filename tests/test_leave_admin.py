@@ -6,6 +6,19 @@ import pytest
 from sqlalchemy import text
 
 
+@pytest.fixture(autouse=True)
+def _restore_left_on(database, identities):
+    """employees is a shared fixture (not truncated between tests).
+
+    The 2d PATCH test sets left_on = 2026-06-30. Without restoring it, later
+    files see a half-year employee: months_worked(2026) = 6 → accrual 10.5
+    instead of 21 (carry-over and ledger tests failed in CI for this reason).
+    """
+    yield
+    with database.begin() as c:
+        c.execute(text("UPDATE employees SET left_on = NULL WHERE id = :e"),
+                  {"e": identities["employee"]["employee_id"]})
+
 # --- PATCH /api/employees/{id} ----------------------------------------------------
 
 @pytest.mark.identity("admin")
