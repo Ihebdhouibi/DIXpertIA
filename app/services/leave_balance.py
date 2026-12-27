@@ -256,6 +256,22 @@ def _carried_to_next_year(db: Session, employee_id: int, year: int) -> Decimal |
     return Decimal(row) if row is not None else None
 
 
+def expired_days(db: Session, employee: Employee, year: int) -> Decimal | None:
+    """Days lost above the cap for a closed year; None for an open year.
+
+    Computed at read time from the current annual_entitlement_days via
+    entitlement(): if the rate changed after the year was closed, this
+    reflects the current rate, while carriedDays stays frozen. Usually
+    zero — the cap of 12 rarely bites.
+    """
+    carried = _carried_to_next_year(db, employee.id, year)
+    if carried is None:
+        return None
+    approved = _approved_days(db, employee.id, year)
+    total = entitlement(db, employee, year)
+    return max(total - approved - carried, Decimal(0))
+
+
 def _approved_days(db: Session, employee_id: int, year: int) -> Decimal:
     """Approved leave days for `year` — from leave_requests, as in balances()."""
     holidays, week = settings_for(db, year)
@@ -265,6 +281,7 @@ def _approved_days(db: Session, employee_id: int, year: int) -> Decimal:
         LeaveRequest.date_fin >= date(year, 1, 1),
         LeaveRequest.statut == LeaveStatus.APPROUVE,
     ).all()
+
     return sum((days_in_year(r, year, holidays, week) for r in requests), Decimal(0))
 
 
@@ -275,6 +292,7 @@ def _close_year(db: Session, employee: Employee, year: int) -> None:
 
     total = entitlement(db, employee, year)
     approved = _approved_days(db, employee.id, year)
+
     leftover = max(total - approved, Decimal(0))
     carried = min(leftover, Decimal(settings.LEAVE_CARRY_OVER_CAP_DAYS))
     db.execute(insert(LeaveMovement).values(
@@ -290,7 +308,7 @@ def _close_year(db: Session, employee: Employee, year: int) -> None:
         index_elements=["employee_id", "year", "type_conge"],
         index_where=text("kind = 'CARRY_OVER'"),
     ))
-    db.commit()
+    db.flush()
 
 
 def _has_pending_paid_leave(db: Session, employee_id: int, year: int) -> bool:
@@ -334,8 +352,9 @@ def balances(db: Session, employee: Employee, year: int) -> list[dict]:
         LeaveRequest.statut.in_([LeaveStatus.APPROUVE, LeaveStatus.EN_ATTENTE]),
     ).all()
 
+
     out = {kind: {"type": kind.value, "entitlement": 0.0, "approvedDays": 0.0,
-                  "pendingDays": 0.0, "availableDays": 0.0, "carriedDays": None}
+                  "pendingDays": 0.0, "availableDays": 0.0, "carriedDays": None, "expiredDays": None}
            for kind in LeaveType}
 
     # Non-paid leave types — count from requests, same as before
@@ -351,11 +370,13 @@ def balances(db: Session, employee: Employee, year: int) -> list[dict]:
     if carried_out is not None:
         # Closed year: everything that was left moved out as CARRY_OVER.
         approved = _approved_days(db, employee.id, year)
-        paid["entitlement"] = float(approved + carried_out)   # derived: what the year had
+        expired = expired_days(db, employee, year)
+        paid["entitlement"] = float(approved + carried_out + expired)   # derived: what the year had
         paid["approvedDays"] = float(approved)
         paid["pendingDays"] = 0.0
         paid["availableDays"] = 0.0
         paid["carriedDays"] = float(carried_out)
+        paid["expiredDays"] = float(expired)
     else:
         approved, pending = Decimal(0), Decimal(0)
         for request in requests:
@@ -371,5 +392,7 @@ def balances(db: Session, employee: Employee, year: int) -> list[dict]:
         paid["pendingDays"] = float(pending)
         paid["availableDays"] = paid["entitlement"] - paid["approvedDays"]
         paid["carriedDays"] = None
+        paid["expiredDays"] = None
+    db.commit()
 
     return list(out.values())

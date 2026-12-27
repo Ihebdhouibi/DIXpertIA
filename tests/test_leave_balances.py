@@ -63,7 +63,7 @@ def test_entitlement_minus_approved_days_with_pending_apart(client, database, em
     # February consume 5 of the 12 carried from 2025, before the 31 March expiry).
     # availableDays = 26 - 5 = 21.
     assert paid == {"type": "paye", "entitlement": 26, "approvedDays": 5,
-                    "pendingDays": 2, "availableDays": 21, "carriedDays": None}
+                    "pendingDays": 2, "availableDays": 21, "carriedDays": None, "expiredDays": None}
 
 @pytest.mark.identity("employee")
 def test_weekends_are_not_counted(client, database, employee):
