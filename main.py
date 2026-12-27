@@ -1046,8 +1046,10 @@ def update_employee(
         "annual_entitlement_days": employee.annual_entitlement_days,
         "job_title": employee.job_title,
     }
-    if body.leftOn is not None:
-        if body.leftOn < employee.hired_on:
+    # leftOn: absent = unchanged, null = cleared (a leaving date set by
+    # mistake must be removable), a date = set.
+    if "leftOn" in body.model_fields_set:
+        if body.leftOn is not None and body.leftOn < employee.hired_on:
             raise ApiError(422, "employee.left_before_hire")
         employee.left_on = body.leftOn
     if body.annualEntitlementDays is not None:
@@ -1074,7 +1076,7 @@ def list_leave_movements(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
     year: Optional[int] = Query(None, ge=2000, le=2100),
-    kind: Optional[str] = Query(None),
+    kind: Optional[Literal["ACCRUAL", "CARRY_OVER", "ADJUSTMENT"]] = Query(None),
 ):
     """Admin reads an employee's leave-movement ledger, newest first.
 

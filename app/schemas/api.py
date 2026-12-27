@@ -422,7 +422,7 @@ class EmployeeOut(BaseModel):
 
 class EmployeeUpdate(BaseModel):
     """Admin edits to an employee's terms. All fields optional — only the
-    ones present are applied.
+    ones present are applied. `leftOn: null` clears the leaving date.
 
     `leftOn` must be >= `hiredOn`; the DB CHECK enforces it and the route
     turns a violation into 422 (employee.left_before_hire).
@@ -470,7 +470,7 @@ class LeaveMovementOut(BaseModel):
 class LeaveMovementCreate(BaseModel):
     """Admin creates a manual ADJUSTMENT. ACCRUAL and CARRY_OVER are
     system-managed — this endpoint only records ADJUSTMENTs."""
-    year: int
+    year: int = Field(ge=2000, le=2100)
     days: float
     reason: str
     effectiveDate: Optional[date] = None

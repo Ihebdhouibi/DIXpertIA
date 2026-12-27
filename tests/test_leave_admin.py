@@ -51,6 +51,32 @@ def test_left_on_before_hire_is_refused(client, identities):
 
 
 @pytest.mark.identity("admin")
+def test_left_on_can_be_cleared_and_absent_means_unchanged(client, identities):
+    """A leaving date set by mistake is removable: null clears it, while a
+    body without leftOn leaves it as it is."""
+    emp = identities["employee"]
+    url, h = f"/api/employees/{emp['employee_id']}", identities["admin"]["headers"]
+    assert client.patch(url, headers=h, json={"leftOn": "2026-06-30"}).status_code == 200
+
+    r = client.patch(url, headers=h, json={"annualEntitlementDays": 21})
+    assert r.status_code == 200, r.text
+    assert r.json()["leftOn"] == "2026-06-30"
+
+    r = client.patch(url, headers=h, json={"leftOn": None})
+    assert r.status_code == 200, r.text
+    assert r.json()["leftOn"] is None
+
+
+@pytest.mark.identity("admin")
+def test_adjustment_year_and_kind_filter_are_validated(client, identities):
+    emp = identities["employee"]
+    base, h = f"/api/employees/{emp['employee_id']}/leave-movements", identities["admin"]["headers"]
+    r = client.post(base, headers=h, json={"year": 1900, "days": 1, "reason": "typo"})
+    assert r.status_code == 422
+    assert client.get(base, headers=h, params={"kind": "TAKEN"}).status_code == 422
+
+
+@pytest.mark.identity("admin")
 def test_entitlement_range_is_validated_by_schema(client, identities):
     emp = identities["employee"]
     r = client.patch(f"/api/employees/{emp['employee_id']}",
