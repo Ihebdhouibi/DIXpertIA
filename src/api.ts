@@ -13,6 +13,54 @@
 import { getLocale, t, type Locale } from './i18n';
 import { Client, Employee, Invoice, LeaveBalance, LeaveRequest, Payslip, User } from './types';
 
+import type {
+  LeaveBalancesResponse,
+  LeaveMovement,
+  LeaveMovementCreate,
+} from './types';
+
+// balance for a specific employee (admin screen)
+export function getEmployeeBalances(employeeId: number, year: number) {
+  const params = new URLSearchParams({
+    year: String(year),
+    employee_id: String(employeeId),
+  });
+  return request<LeaveBalancesResponse>(`/api/leaves/balances?${params}`);
+}
+
+export function listLeaveMovements(
+  employeeId: number,
+  params?: { year?: number; kind?: string }
+) {
+  const q = new URLSearchParams();
+  if (params?.year) q.set('year', String(params.year));
+  if (params?.kind) q.set('kind', params.kind);
+  const qs = q.toString();
+  return request<LeaveMovement[]>(
+    `/api/employees/${employeeId}/leave-movements${qs ? `?${qs}` : ''}`
+  );
+}
+
+export function createLeaveMovement(
+  employeeId: number,
+  body: LeaveMovementCreate
+) {
+  return request<LeaveMovement>(`/api/employees/${employeeId}/leave-movements`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateEmployee(
+  employeeId: number,
+  body: { leftOn?: string | null; annualEntitlementDays?: number; jobTitle?: string }
+) {
+  return request<Employee>(`/api/employees/${employeeId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
 /** The localStorage key of the session token, shared by every tab of the browser. */
 export const TOKEN_KEY = 'token';
 

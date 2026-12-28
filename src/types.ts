@@ -44,6 +44,7 @@ export interface Employee {
   hiredOn: string;
   employmentStatus: 'active' | 'on_leave' | 'terminated';
   annualEntitlementDays: number;
+  leftOn?: string | null;
 }
 
 export interface Payslip {
@@ -65,6 +66,8 @@ export interface LeaveBalance {
   approvedDays: number;
   pendingDays: number;
   availableDays: number;
+  carriedDays?: number | null;
+  expiredDays?: number | null;
 }
 
 export interface LeaveRequest {
@@ -181,3 +184,28 @@ export interface Invoice {
   hasOpenFlag?: boolean;
 
 }
+
+export type LeaveBalancesResponse = {
+  year: number;
+  balances: LeaveBalance[];
+};
+
+export type LeaveMovement = {
+  id: number;
+  year: number;
+  type: string;
+  kind: 'ACCRUAL' | 'CARRY_OVER' | 'ADJUSTMENT';
+  days: number;
+  effectiveDate: string;
+  validUntil: string | null;
+  reason: string | null;
+  createdBy: string | null;
+  createdAt: string;
+};
+
+export type LeaveMovementCreate = {
+  year: number;
+  days: number;
+  reason: string;
+  effectiveDate?: string;
+};
