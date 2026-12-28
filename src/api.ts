@@ -11,7 +11,7 @@
  * the 401 path are written once rather than per call site.
  */
 import { getLocale, t, type Locale } from './i18n';
-import { Client, Employee, Invoice, LeaveBalance, LeaveRequest, Payslip, User } from './types';
+import { Client, Employee, Invoice, LeaveBalance, LeaveRequest, Payslip, PublicHoliday, PublicHolidayCreate, LeaveSettings, User } from './types';
 
 import type {
   LeaveBalancesResponse,
@@ -523,6 +523,34 @@ export const payslips = {
 export interface CurrencyAmount {
   currency: string;
   amount: number;
+}
+
+
+export function listPublicHolidays(year?: number) {
+  const qs = year ? `?year=${year}` : '';
+  return request<PublicHoliday[]>(`/api/public-holidays${qs}`);
+}
+
+export function createPublicHoliday(body: PublicHolidayCreate) {
+  return request<PublicHoliday>('/api/public-holidays', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export function deletePublicHoliday(id: number) {
+  return request<void>(`/api/public-holidays/${id}`, { method: 'DELETE' });
+}
+
+export function getLeaveSettings() {
+  return request<LeaveSettings>('/api/leave-settings');
+}
+
+export function updateLeaveSettings(body: LeaveSettings) {
+  return request<LeaveSettings>('/api/leave-settings', {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
 }
 
 export interface StatusFigure {
