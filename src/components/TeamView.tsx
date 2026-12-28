@@ -217,7 +217,7 @@ export default function TeamView({
                     variant="secondary"
                     onClick={() => setLedgerEmployee({ id: member.id, name: member.name })}
                   >
-                    Balance &amp; history
+                    {t('people.balanceHistory.button')}
                   </Button>
                 </Td>
               )}

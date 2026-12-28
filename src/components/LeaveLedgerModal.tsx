@@ -1,7 +1,4 @@
-﻿// raw-color-ok: modal uses the existing dark dialog palette; converting to
-// theme tokens is tracked in #274 (leave UI follow-up)
-
-import { useEffect, useState, type FormEvent } from 'react';
+﻿import { useEffect, useState, type FormEvent } from 'react';
 import Dialog from './ui/Dialog';
 import Button from './ui/Button';
 import { getLocale, useT } from '../i18n';
@@ -11,17 +8,10 @@ import {
   createLeaveMovement,
 } from '../api';
 import type { LeaveBalance, LeaveMovement } from '../types';
+import { Field } from './ui/Field';
+import { formatDate } from '../format';
 
-function fmtDate(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat(getLocale(), {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(d);
-}
+
 
 export default function LeaveLedgerModal({
   employeeId,
@@ -34,11 +24,13 @@ export default function LeaveLedgerModal({
 }) {
   const t = useT();
   const currentYear = new Date().getFullYear();
+  const yearOptions = Array.from({ length: 7 }, (_, i) => currentYear - 4 + i);
 
   const [year, setYear] = useState(currentYear);
   const [bal, setBal] = useState<LeaveBalance | null>(null);
   const [movements, setMovements] = useState<LeaveMovement[]>([]);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const [form, setForm] = useState({
@@ -47,6 +39,19 @@ export default function LeaveLedgerModal({
     reason: '',
     effectiveDate: '',
   });
+
+  const KIND_LABEL = {
+    ACCRUAL: 'people.balanceHistory.kindAccrual',
+    CARRY_OVER: 'people.balanceHistory.kindCarryOver',
+    ADJUSTMENT: 'people.balanceHistory.kindAdjustment',
+    } as const;
+
+  type KindKey = (typeof KIND_LABEL)[keyof typeof KIND_LABEL];
+
+  function kindKey(kind: string): KindKey {
+    return (KIND_LABEL as Record<string, KindKey>)[kind]
+        ?? 'people.balanceHistory.kindAccrual';
+    }
 
   const load = async () => {
     setLoading(true);
@@ -70,20 +75,24 @@ export default function LeaveLedgerModal({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError('');
+    setSaving(true);
     try {
-      await createLeaveMovement(employeeId, {
+        await createLeaveMovement(employeeId, {
         year: Number(form.year),
         days: Number(form.days),
         reason: form.reason,
         ...(form.effectiveDate ? { effectiveDate: form.effectiveDate } : {}),
-      });
-      await load();
-      setForm((f) => ({ ...f, reason: '' }));
+        });
+        setForm((f) => ({ ...f, reason: '' }));
+        await load();
     } catch (e: any) {
-      setError(e?.message || 'Error');
+        setError(e?.message || 'Error');
+    } finally {
+        setSaving(false);
     }
-  };
+};
 
   const card = (label: string, value: number | null | undefined) => (
     <div
@@ -155,14 +164,13 @@ export default function LeaveLedgerModal({
               <tbody>
                 {movements.map((m) => (
                   <tr key={m.id} className="border-t border-outline-variant">
-                    <td className="p-2">{fmtDate(m.effectiveDate)}</td>
-                    <td className="p-2">{m.kind}</td>
+                    <td className="p-2">{formatDate(m.effectiveDate)}</td>
+                    <td className="p-2">{t(kindKey(m.kind))}</td>
                     <td className={`p-2 text-right ${m.days < 0 ? 'text-error' : 'text-primary'}`}>
                       {m.days}
                     </td>
                     <td className="p-2 text-on-surface-variant">{m.reason || '—'}</td>
-                    <td className="p-2 text-on-surface-variant">{fmtDate(m.validUntil)}</td>
-                  </tr>
+                    <td className="p-2 text-on-surface-variant">{m.validUntil ? formatDate(m.validUntil) : '—'}</td>                  </tr>
                 ))}
                 {movements.length === 0 && (
                   <tr>
@@ -181,50 +189,61 @@ export default function LeaveLedgerModal({
             {t('people.balanceHistory.adjust')}
           </h3>
 
-          <label className="mb-1 block text-xs text-on-surface-variant">
-            {t('people.balanceHistory.year')}
-          </label>
-          <input
-            type="number"
-            value={form.year}
-            onChange={(e) => setForm({ ...form, year: Number(e.target.value) })}
-            className="mb-2 w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
-          />
+          <Field label={t('people.balanceHistory.year')}>
+            {({ id }) => (
+                <select
+                id={id}
+                value={form.year}
+                onChange={(e) => setForm({ ...form, year: Number(e.target.value) })}
+                className="w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
+                >
+                {yearOptions.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                ))}
+                </select>
+            )}
+            </Field>
 
-          <label className="mb-1 block text-xs text-on-surface-variant">
-            {t('people.balanceHistory.days')}
-          </label>
-          <input
-            type="number"
-            step="0.5"
-            value={form.days}
-            onChange={(e) => setForm({ ...form, days: Number(e.target.value) })}
-            className="mb-2 w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
-            required
-          />
+            <Field label={t('people.balanceHistory.days')}>
+            {({ id }) => (
+                <input
+                id={id}
+                type="number"
+                step="0.5"
+                value={form.days}
+                onChange={(e) => setForm({ ...form, days: Number(e.target.value) })}
+                className="w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
+                required
+                />
+            )}
+            </Field>
 
-          <label className="mb-1 block text-xs text-on-surface-variant">
-            {t('people.balanceHistory.reason')}
-          </label>
-          <input
-            value={form.reason}
-            onChange={(e) => setForm({ ...form, reason: e.target.value })}
-            className="mb-2 w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
-            required
-          />
+            <Field label={t('people.balanceHistory.reason')}>
+            {({ id }) => (
+                <input
+                id={id}
+                value={form.reason}
+                onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                className="w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
+                required
+                />
+            )}
+            </Field>
 
-          <label className="mb-1 block text-xs text-on-surface-variant">
-            {t('people.balanceHistory.effectiveDate')}
-          </label>
-          <input
-            type="date"
-            value={form.effectiveDate}
-            onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })}
-            className="mb-3 w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
-          />
+            <Field label={t('people.balanceHistory.effectiveDate')}>
+            {({ id }) => (
+                <input
+                id={id}
+                type="date"
+                value={form.effectiveDate}
+                onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })}
+                className="w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
+                />
+            )}
+            </Field>
 
-          <Button type="submit" disabled={loading} className="w-full">
-            {loading ? t('people.balanceHistory.saving') : t('people.balanceHistory.save')}
+          <Button type="submit" disabled={loading || saving} className="w-full">
+            {saving ? t('people.balanceHistory.saving') : t('people.balanceHistory.save')}
           </Button>
         </form>
       </div>

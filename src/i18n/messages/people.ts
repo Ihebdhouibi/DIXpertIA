@@ -122,6 +122,9 @@ export default defineMessages('people', {
   },
   'people.balanceHistory.save': { fr: "Enregistrer l'ajustement", en: 'Save adjustment' },
   'people.balanceHistory.saving': { fr: 'Enregistrement…', en: 'Saving…' },
+  'people.balanceHistory.kindAccrual': { fr: 'Acquisition', en: 'Accrual' },
+  'people.balanceHistory.kindCarryOver': { fr: 'Report', en: 'Carry-over' },
+  'people.balanceHistory.kindAdjustment': { fr: 'Ajustement', en: 'Adjustment' },
 
   // Users
   'people.users.fillAll': { fr: 'Veuillez remplir tous les champs.', en: 'Please fill in all fields.' },
