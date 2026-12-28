@@ -12,6 +12,7 @@ import { Table, THead, Th, TBody, Tr, Td, TableState } from './ui/Table';
 import { FilterPills, SearchField, TableToolbar } from './ui/TableControls';
 import { useDataStatus } from '../dataStatus';
 import { labelOf, useT } from '../i18n';
+import LeaveLedgerModal from './LeaveLedgerModal';
 
 interface TeamViewProps {
   userRole: UserRole;
@@ -64,6 +65,7 @@ export default function TeamView({
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null);
   const [rejectionComment, setRejectionComment] = useState('');
+  const [ledgerEmployee, setLedgerEmployee] = useState<{ id: number; name: string } | null>(null);
 
   const toast = useToast();
   const showToast = (message: string, type: 'success' | 'error' = 'success') => toast(message, type);
@@ -210,6 +212,13 @@ export default function TeamView({
                       <Ban className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setLedgerEmployee({ id: member.id, name: member.name })}
+                  >
+                    Balance &amp; history
+                  </Button>
                 </Td>
               )}
             </Tr>
@@ -412,6 +421,7 @@ export default function TeamView({
               onChange={(e) => setRejectionComment(e.target.value)}
               placeholder={t('people.team.rejectPlaceholder')}
             />
+
           )}
         </Field>
       </Dialog>
@@ -422,6 +432,13 @@ export default function TeamView({
           userRole={userRole}
           currentEmployeeId={undefined}
           onClose={() => setShowCalendar(false)}
+        />
+      )}
+      {ledgerEmployee && (
+        <LeaveLedgerModal
+          employeeId={ledgerEmployee.id}
+          employeeName={ledgerEmployee.name}
+          onClose={() => setLedgerEmployee(null)}
         />
       )}
     </div>
