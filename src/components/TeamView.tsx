@@ -13,6 +13,8 @@ import { FilterPills, SearchField, TableToolbar } from './ui/TableControls';
 import { useDataStatus } from '../dataStatus';
 import { labelOf, useT } from '../i18n';
 import LeaveLedgerModal from './LeaveLedgerModal';
+import PublicHolidaysSection from './PublicHolidaysSection';
+import LeaveSettingsSection from './LeaveSettingsSection';
 
 interface TeamViewProps {
   userRole: UserRole;
@@ -61,8 +63,7 @@ export default function TeamView({
   const [showCalendar, setShowCalendar] = useState(false);
 
   // Admin only
-  const [activeSubTab, setActiveSubTab] = useState<'employees' | 'leave-approvals'>('employees');
-  const [isRejectOpen, setIsRejectOpen] = useState(false);
+  const [activeSubTab, setActiveSubTab] = useState<'employees' | 'leave-approvals' | 'leave-settings'>('employees');  const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null);
   const [rejectionComment, setRejectionComment] = useState('');
   const [ledgerEmployee, setLedgerEmployee] = useState<{ id: number; name: string } | null>(null);
@@ -261,7 +262,7 @@ export default function TeamView({
   }
 
   // --- Admin: directory and leave approvals ---
-  const tab = (id: 'employees' | 'leave-approvals', label: React.ReactNode) => (
+  const tab = (id: 'employees' | 'leave-approvals' | 'leave-settings', label: React.ReactNode) => (
     <button
       type="button"
       role="tab"
@@ -293,7 +294,7 @@ export default function TeamView({
     <div className="flex-1 flex flex-col gap-6 animate-fade-in">
       {header(t('people.team.title.admin'), t('people.team.subtitle.admin'))}
 
-      <div role="tablist" aria-label={t('people.team.sections')} className="flex gap-6 border-b border-outline-variant">
+        <div role="tablist" aria-label={t('people.team.sections')} className="flex gap-6 border-b border-outline-variant">
         {tab('employees', t('people.team.tab.employees'))}
         {tab(
           'leave-approvals',
@@ -306,7 +307,15 @@ export default function TeamView({
             )}
           </>
         )}
+          {tab('leave-settings', t('people.team.tab.leaveSettings'))}
       </div>
+
+      {activeSubTab === 'leave-settings' && (
+        <div className="flex flex-col gap-8 animate-fade-in">
+          <PublicHolidaysSection />
+          <LeaveSettingsSection />
+        </div>
+      )}
 
       {activeSubTab === 'employees' && directory}
 

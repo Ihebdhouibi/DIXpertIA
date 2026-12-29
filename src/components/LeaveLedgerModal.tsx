@@ -1,7 +1,7 @@
-﻿import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Dialog from './ui/Dialog';
 import Button from './ui/Button';
-import { getLocale, useT } from '../i18n';
+import { useT} from '../i18n';
 import {
   getEmployeeBalances,
   listLeaveMovements,
@@ -48,10 +48,6 @@ export default function LeaveLedgerModal({
 
   type KindKey = (typeof KIND_LABEL)[keyof typeof KIND_LABEL];
 
-  function kindKey(kind: string): KindKey {
-    return (KIND_LABEL as Record<string, KindKey>)[kind]
-        ?? 'people.balanceHistory.kindAccrual';
-    }
 
   const load = async () => {
     setLoading(true);
@@ -120,12 +116,13 @@ export default function LeaveLedgerModal({
         <label className="text-sm text-on-surface-variant">
           {t('people.balanceHistory.year')}
         </label>
-        <input
-          type="number"
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-          className="w-24 rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
-        />
+        <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          {yearOptions.map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </select>
       </div>
 
       {error && (
@@ -165,7 +162,7 @@ export default function LeaveLedgerModal({
                 {movements.map((m) => (
                   <tr key={m.id} className="border-t border-outline-variant">
                     <td className="p-2">{formatDate(m.effectiveDate)}</td>
-                    <td className="p-2">{t(kindKey(m.kind))}</td>
+                    <td className="p-2">{KIND_LABEL[m.kind as keyof typeof KIND_LABEL] ? t(KIND_LABEL[m.kind as keyof typeof KIND_LABEL]) : m.kind}</td>
                     <td className={`p-2 text-right ${m.days < 0 ? 'text-error' : 'text-primary'}`}>
                       {m.days}
                     </td>

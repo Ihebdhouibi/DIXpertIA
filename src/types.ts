@@ -209,3 +209,20 @@ export type LeaveMovementCreate = {
   reason: string;
   effectiveDate?: string;
 };
+
+export type PublicHoliday = {
+  id: number;
+  day: string;           // 'YYYY-MM-DD'
+  labelFr: string;
+  labelEn: string;
+};
+
+export type PublicHolidayCreate = {
+  day: string;
+  labelFr: string;
+  labelEn: string;
+};
+
+export type LeaveSettings = {
+  workingDays: 'MON_FRI' | 'MON_SAT';
+};

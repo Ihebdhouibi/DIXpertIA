@@ -90,6 +90,47 @@ export default defineMessages('people', {
     fr: 'Ex. : conflit avec une échéance de projet…',
     en: 'E.g., Project deadline conflicts...',
   },
+
+  // Leave settings tab (274)
+  'people.team.tab.leaveSettings': { fr: 'Congés', en: 'Leave settings' },
+  'people.holidays.title': { fr: 'Jours fériés', en: 'Public holidays' },
+  'people.holidays.subtitle': {
+    fr: 'Jours exclus du décompte des congés.',
+    en: 'Days excluded from leave day counts.',
+  },
+  'people.holidays.year': { fr: 'Année', en: 'Year' },
+  'people.holidays.add': { fr: 'Ajouter un jour férié', en: 'Add a holiday' },
+  'people.holidays.day': { fr: 'Date', en: 'Date' },
+  'people.holidays.labelFr': { fr: 'Libellé (français)', en: 'Label (French)' },
+  'people.holidays.labelEn': { fr: 'Libellé (anglais)', en: 'Label (English)' },
+  'people.holidays.save': { fr: 'Enregistrer', en: 'Save' },
+  'people.holidays.delete': { fr: 'Supprimer', en: 'Delete' },
+  'people.holidays.deleteConfirm': {
+    fr: 'Supprimer le jour férié {day} ?',
+    en: 'Delete the holiday on {day}?',
+  },
+  'people.holidays.empty': { fr: 'Aucun jour férié pour {year}', en: 'No holidays for {year}' },
+  'people.holidays.loading': { fr: 'Chargement…', en: 'Loading…' },
+  'people.holidays.exists': {
+    fr: 'Un jour férié existe déjà à cette date',
+    en: 'A public holiday already exists on that date',
+  },
+  'people.holidays.created': { fr: 'Jour férié ajouté.', en: 'Holiday added.' },
+  'people.holidays.deleted': { fr: 'Jour férié supprimé.', en: 'Holiday deleted.' },
+  'people.holidays.error': { fr: 'Erreur.', en: 'Error.' },
+  'people.leaveSettings.title': { fr: 'Paramètres des congés', en: 'Leave settings' },
+  'people.leaveSettings.subtitle': {
+    fr: 'Semaine de travail et jours fériés.',
+    en: 'Working week and public holidays.',
+  },
+  'people.leaveSettings.workingWeek': { fr: 'Semaine de travail', en: 'Working week' },
+  'people.leaveSettings.workingWeekHint': {
+    fr: 'Utilisée pour le décompte des jours de congé.',
+    en: 'Used when counting leave days.',
+  },
+  'people.leaveSettings.monFri': { fr: 'Lundi – Vendredi', en: 'Monday – Friday' },
+  'people.leaveSettings.monSat': { fr: 'Lundi – Samedi', en: 'Monday – Saturday' },
+  'people.leaveSettings.saved': { fr: 'Paramètres enregistrés.', en: 'Settings saved.' },
   // Leave balance & history (274)
   'people.balanceHistory.button': { fr: 'Solde & historique', en: 'Balance & history' },
   'people.balanceHistory.title': { fr: 'Solde de congés — {name}', en: 'Leave balance — {name}' },
