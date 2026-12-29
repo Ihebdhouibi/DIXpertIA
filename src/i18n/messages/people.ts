@@ -92,7 +92,7 @@ export default defineMessages('people', {
   },
 
   // Leave settings tab (274)
-  'people.team.tab.leaveSettings': { fr: 'Congés', en: 'Leave settings' },
+  'people.team.tab.leaveSettings': { fr: 'Paramètres des congés', en: 'Leave settings' },
   'people.holidays.title': { fr: 'Jours fériés', en: 'Public holidays' },
   'people.holidays.subtitle': {
     fr: 'Jours exclus du décompte des congés.',
@@ -111,13 +111,11 @@ export default defineMessages('people', {
   },
   'people.holidays.empty': { fr: 'Aucun jour férié pour {year}', en: 'No holidays for {year}' },
   'people.holidays.loading': { fr: 'Chargement…', en: 'Loading…' },
-  'people.holidays.exists': {
-    fr: 'Un jour férié existe déjà à cette date',
-    en: 'A public holiday already exists on that date',
-  },
   'people.holidays.created': { fr: 'Jour férié ajouté.', en: 'Holiday added.' },
   'people.holidays.deleted': { fr: 'Jour férié supprimé.', en: 'Holiday deleted.' },
   'people.holidays.error': { fr: 'Erreur.', en: 'Error.' },
+  'people.holidays.saving': { fr: 'Enregistrement…', en: 'Saving…' },
+  'people.error.generic': { fr: 'Une erreur est survenue.', en: 'Something went wrong.' },
   'people.leaveSettings.title': { fr: 'Paramètres des congés', en: 'Leave settings' },
   'people.leaveSettings.subtitle': {
     fr: 'Semaine de travail et jours fériés.',
