@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Client, Employee, LeaveRequest, Payslip, User } from './types';
+import { Client, Employee, LeaveRequest, LeaveRequestInput, Payslip, User } from './types';
 import * as api from './api';
 import Login from './components/Login';
 import type { MfaStep, Session } from './components/MfaSignIn';
@@ -94,6 +94,9 @@ export default function App() {
     }
   }, []);
 
+
+
+
   // --- Notifications (#116) ---
   // Kept by the server, per user, and written on workflow events - an invoice
   // to verify, a rejection, an approval - so they reach the person concerned
@@ -153,7 +156,6 @@ export default function App() {
     setLoadError(failed ? (failed as PromiseRejectedResult).reason?.message ?? translateNow('common.couldNotLoad') : null);
     setLoading(false);
   }, []);
-
   // Restore the session from the token alone. The user is never read from
   // localStorage: the client would then be deciding its own role.
   useEffect(() => {
@@ -384,16 +386,18 @@ export default function App() {
     }
   };
 
-  const handleAddLeaveRequest = (newReq: Partial<LeaveRequest>) =>
-    withRefresh(
-      () => api.leaveRequests.create({
-        type: newReq.type ?? 'Annual Leave',
-        startDate: newReq.startDate,
-        endDate: newReq.endDate,
-        reason: newReq.reason ?? '',
-      }),
-      t('common.couldNotSubmitLeave'),
-    );
+  const handleAddLeaveRequest = (newReq: LeaveRequestInput) =>
+  withRefresh(
+    () => api.leaveRequests.create({
+      type: newReq.type ?? 'Annual Leave',
+      startDate: newReq.startDate,
+      endDate: newReq.endDate,
+      reason: newReq.reason ?? '',
+      startHalf: newReq.startHalf,
+      endHalf: newReq.endHalf,
+    }),
+    t('common.couldNotSubmitLeave'),
+  );
 
   const handleApproveLeave = (id: string) =>
     withRefresh(() => api.leaveRequests.approve(id), t('common.couldNotApprove'));

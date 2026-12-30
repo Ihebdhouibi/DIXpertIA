@@ -129,6 +129,12 @@ export default defineMessages('people', {
   'people.leaveSettings.monFri': { fr: 'Lundi – Vendredi', en: 'Monday – Friday' },
   'people.leaveSettings.monSat': { fr: 'Lundi – Samedi', en: 'Monday – Saturday' },
   'people.leaveSettings.saved': { fr: 'Paramètres enregistrés.', en: 'Settings saved.' },
+  'people.leave.startHalf': { fr: 'Premier jour en demi-journée', en: 'First day half-day' },
+  'people.leave.endHalf': { fr: 'Dernier jour en demi-journée', en: 'Last day half-day' },
+  'people.leave.previewDays': {
+    fr: { one: '{count} jour ouvré', other: '{count} jours ouvrés' },
+    en: { one: '{count} working day', other: '{count} working days' },},
+  'people.leave.previewing': { fr: 'Calcul…', en: 'Counting…' },
   // Leave balance & history (274)
   'people.balanceHistory.button': { fr: 'Solde & historique', en: 'Balance & history' },
   'people.balanceHistory.title': { fr: 'Solde de congés — {name}', en: 'Leave balance — {name}' },

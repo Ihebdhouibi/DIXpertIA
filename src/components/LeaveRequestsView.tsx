@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Calendar, Plus, Plane, HeartPulse, Info, Loader2 } from 'lucide-react';
-import { LeaveBalance, LeaveRequest, UserRole } from '../types';
+import { LeaveBalance, LeaveRequest, LeaveRequestInput, UserRole } from '../types';
 import CalendarView from './CalendarView';
 import StatusBadge from './StatusBadge';
 import Dialog from './ui/Dialog';
@@ -11,8 +11,8 @@ import { Table, THead, Th, TBody, Tr, Td, TableState } from './ui/Table';
 import { FilterPills } from './ui/TableControls';
 import { useDataStatus } from '../dataStatus';
 import { useLeaveBalance } from '../useLeaveBalance';
-import { formatDate, formatDayMonth } from '../format';
 import { labelOf, useT, type MessageKey } from '../i18n';
+import * as api from '../api';
 
 type StatusFilter = 'All' | 'Pending' | 'Approved' | 'Rejected';
 const STATUS_FILTERS: readonly StatusFilter[] = ['All', 'Pending', 'Approved', 'Rejected'];
@@ -32,7 +32,7 @@ const LEAVE_TYPES = ['Annual Leave', 'Sick Leave', 'Unpaid Leave'] as const;
 
 interface LeaveRequestsViewProps {
   leaveRequests: LeaveRequest[];
-  onAddRequest: (newReq: Partial<LeaveRequest>) => void;
+  onAddRequest: (newReq: LeaveRequestInput) => void;
   userRole: UserRole;
   /** The employee record id, used to filter the calendar to one person. */
   currentEmployeeId?: number;
@@ -49,6 +49,22 @@ export default function LeaveRequestsView({
   const [leaveType, setLeaveType] = useState<(typeof LEAVE_TYPES)[number]>('Annual Leave');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [startHalf, setStartHalf] = useState(false);
+  const [endHalf, setEndHalf] = useState(false);
+  const [previewDays, setPreviewDays] = useState<number | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+
+  useEffect(() => {
+    if (!startDate || !endDate) { setPreviewDays(null); return; }
+    let cancelled = false;
+    setPreviewBusy(true);
+    api.leaveRequests
+      .preview({ start: startDate, end: endDate, startHalf, endHalf })
+      .then((r) => { if (!cancelled) setPreviewDays(r.days); })
+      .catch(() => { if (!cancelled) setPreviewDays(null); })
+      .finally(() => { if (!cancelled) setPreviewBusy(false); });
+    return () => { cancelled = true; };
+  }, [startDate, endDate, startHalf, endHalf]);
   const [reason, setReason] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('All');
   const status = useDataStatus();
@@ -68,21 +84,15 @@ export default function LeaveRequestsView({
     // Local midnight: a bare YYYY-MM-DD would be read as UTC.
     const start = new Date(`${startDate}T00:00`);
     const end = new Date(`${endDate}T00:00`);
-    const diffTime = Math.abs(end.getTime() - start.getTime());
-    const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24)) + 1;
 
-    const dateRangeStr = `${formatDayMonth(start)} - ${formatDate(end)}`;
-    onAddRequest({
-      type: leaveType,
-      // The API reads startDate / endDate; they were not passed, so the
-      // request reached the server without dates.
-      startDate,
-      endDate,
-      dates: dateRangeStr,
-      duration: diffDays,
-      reason: reason,
-      status: 'Pending'
-    });
+      onAddRequest({
+        type: leaveType,
+        startDate,
+        endDate,
+        reason: reason,
+        startHalf,
+        endHalf,
+      });
 
     setIsModalOpen(false);
     showToast(t('people.leave.submitted'));
@@ -90,6 +100,8 @@ export default function LeaveRequestsView({
     setEndDate('');
     setReason('');
     setLeaveType('Annual Leave');
+    setStartHalf(false);
+    setEndHalf(false);
   };
 
   // A leave type is a category, not a state: one neutral colour, the icon
@@ -306,6 +318,34 @@ export default function LeaveRequestsView({
                 {({ id }) => <Input id={id} type="date" required value={endDate} onChange={(e) => setEndDate(e.target.value)} />}
               </Field>
             </div>
+            {startDate && endDate && startDate !== endDate && (
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-2 text-sm text-on-surface">
+                  <input
+                    type="checkbox"
+                    checked={startHalf}
+                    onChange={(e) => setStartHalf(e.target.checked)}
+                  />
+                  {t('people.leave.startHalf')}
+                </label>
+                <label className="flex items-center gap-2 text-sm text-on-surface">
+                  <input
+                    type="checkbox"
+                    checked={endHalf}
+                    onChange={(e) => setEndHalf(e.target.checked)}
+                  />
+                  {t('people.leave.endHalf')}
+                </label>
+              </div>
+            )}
+
+            {previewDays !== null && (
+              <p className="text-sm text-on-surface-variant">
+                {previewBusy
+                  ? t('people.leave.previewing')
+                  : t('people.leave.previewDays', { count: previewDays })}
+              </p>
+            )}
             <Field label={t('people.leave.reasonOptional')}>
               {({ id }) => (
                 <Textarea
