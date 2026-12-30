@@ -33,6 +33,7 @@ from app.schemas.api import (
     UserCreatedOut,
     LeaveRequestCreate,
     LeaveRequestOut,
+    LeavePreviewOut,
     PayslipOut,
     UserOut,
     LeaveBalancesOut,
@@ -319,6 +320,39 @@ def _account_by_email(db: Session, email: str):
     """
     return db.execute(text("SELECT * FROM auth_account_by_email(:e)"), {"e": email}).first()
 
+@app.get('/api/leaves/preview', response_model=LeavePreviewOut)
+def preview_leave(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    start: date = Query(...),
+    end: date = Query(...),
+    startHalf: bool = Query(False),
+    endHalf: bool = Query(False),
+):
+    """Read-only day count for a leave request, for the caller's own employee
+    record. Same leave_days() and holidays as the balance — the form shows the
+    figure before sending without duplicating the formula in TS."""
+    employee = db.query(Employee).filter(Employee.user_id == current_user.id).first()
+    if not employee:
+        raise ApiError(404, "employee.not_found")
+    if end < start:
+        raise ApiError(422, "leave.end_before_start")
+    if start == end and startHalf and endHalf:
+        raise ApiError(422, "leave.half_both")
+
+    total = Decimal(0)
+    for year in range(start.year, end.year + 1):
+        holidays, week = leave_balance.settings_for(db, year)
+        y_start = max(start, date(year, 1, 1))
+        y_end = min(end, date(year, 12, 31))
+        if y_end < y_start:
+            continue
+        total += leave_balance.leave_days(
+            y_start, y_end, holidays, week,
+            start_half=startHalf and y_start == start,
+            end_half=endHalf and y_end == end,
+        )
+    return {"days": float(total)}
 
 @app.get('/api/health', response_model=HealthOut)
 def health(response: Response):
@@ -896,6 +930,7 @@ def get_leave_balances(
 
     rows = leave_balance.balances(db, employee, year)
     return LeaveBalancesOut(year=year, balances=[LeaveBalanceOut(**b) for b in rows])
+
 
 @app.post('/api/leave-requests', status_code=201, response_model=LeaveRequestOut)
 def create_leave_request(
