@@ -15,8 +15,8 @@ export default function LeaveSettingsSection() {
   useEffect(() => {
     getLeaveSettings()
       .then((s) => setValue(s.workingDays))
-      .catch((e: unknown) => setError((e as Error)?.message || 'Error'));
-  }, []);
+      .catch((e: unknown) => setError((e as Error)?.message || t('people.error.generic')));
+    }, []);
 
   const save = async (next: LeaveSettings['workingDays']) => {
     if (saving || next === value) return;
@@ -29,7 +29,7 @@ export default function LeaveSettingsSection() {
       toast(t('people.leaveSettings.saved'));
     } catch (e: unknown) {
       setValue(previous);
-      setError((e as Error)?.message || 'Error');
+      setError((e as Error)?.message || t('people.error.generic'));
     } finally {
       setSaving(false);
     }

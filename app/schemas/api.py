@@ -586,3 +586,7 @@ class LeaveBalancesOut(BaseModel):
     """The list of all leave balances for a given year."""
     year: int
     balances: list[LeaveBalanceOut]
+
+class LeavePreviewOut(BaseModel):
+    """The working days a leave request would take, for the preview endpoint."""
+    days: float

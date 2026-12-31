@@ -141,6 +141,10 @@ CATALOG: dict[str, dict[str, str]] = {
     "leave.not_found": {"en": "Leave request not found", "fr": "Demande de congé introuvable"},
     "leave.year_closed": {"en": "This leave request is in a closed year and cannot be approved",
                           "fr": "Cette demande de congé porte sur une année clôturée et ne peut pas être approuvée"},
+    "leave.half_both": {
+        "en": "A one-day leave request cannot be both a start half and an end half",
+        "fr": "Une demande d'un jour ne peut pas être à la fois demi-journée de début et de fin",
+    },
     "employee.already_exists": {
         "en": "This user already has an employee record.",
         "fr": "Cet utilisateur a déjà une fiche employé."},

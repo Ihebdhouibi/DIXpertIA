@@ -36,7 +36,7 @@ export default function PublicHolidaysSection() {
     try {
       setRows(await listPublicHolidays(year));
     } catch (e: unknown) {
-      setError((e as Error)?.message || 'Error');
+      setError((e as Error)?.message || t('people.error.generic'));
     } finally {
       setLoading(false);
     }
@@ -54,10 +54,15 @@ export default function PublicHolidaysSection() {
     setAddBusy(true);
     try {
       await createPublicHoliday(form);
+      const addedYear = Number(form.day.slice(0, 4));
       setAddOpen(false);
       setForm({ day: '', labelFr: '', labelEn: '' });
       toast(t('people.holidays.created'));
-      await load();
+      if (addedYear !== year) {
+        setYear(addedYear);
+      } else {
+        await load();
+      }
     } catch (err: unknown) {
       setAddError((err as Error)?.message || t('people.holidays.error'));
     } finally {
@@ -150,10 +155,11 @@ export default function PublicHolidaysSection() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setAddOpen(false)}>
+              {addBusy ? t('people.holidays.saving') : t('people.holidays.save')}
               {t('people.cancel')}
             </Button>
             <Button type="submit" form="add-holiday-form" disabled={addBusy}>
-              {addBusy ? t('people.balanceHistory.saving') : t('people.holidays.save')}
+              {addBusy ? t('people.balanceHistory.saving') : t('people.holidays.save') }
             </Button>
           </>
         }

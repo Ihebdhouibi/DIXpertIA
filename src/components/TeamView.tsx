@@ -61,9 +61,10 @@ export default function TeamView({
   const [selectedRole, setSelectedRole] = useState(ALL_ROLES);
   const [selectedStatus, setSelectedStatus] = useState<StatusFilter>('All');
   const [showCalendar, setShowCalendar] = useState(false);
-
-  // Admin only
-  const [activeSubTab, setActiveSubTab] = useState<'employees' | 'leave-approvals' | 'leave-settings'>('employees');  const [isRejectOpen, setIsRejectOpen] = useState(false);
+ // Admin only
+  const [activeSubTab, setActiveSubTab] = useState<
+   'employees' | 'leave-approvals' | 'leave-settings'>('employees');
+  const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null);
   const [rejectionComment, setRejectionComment] = useState('');
   const [ledgerEmployee, setLedgerEmployee] = useState<{ id: number; name: string } | null>(null);
@@ -301,7 +302,8 @@ export default function TeamView({
           <>
             {t('people.team.tab.approvals')}
             {pendingRequests.length > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 font-mono text-[10px] font-medium text-on-error">
+              <span className="flex h-5 min-w-5 items-center justify-center
+                rounded-full bg-danger px-1.5 font-mono text-[10px] font-medium text-on-error">
                 {pendingRequests.length}
               </span>
             )}

@@ -226,3 +226,13 @@ export type PublicHolidayCreate = {
 export type LeaveSettings = {
   workingDays: 'MON_FRI' | 'MON_SAT';
 };
+
+
+export interface LeaveRequestInput {
+  startDate: string;
+  endDate: string;
+  type: 'Annual Leave' | 'Sick Leave' | 'Unpaid Leave';
+  reason?: string;
+  startHalf?: boolean;
+  endHalf?: boolean;
+}

@@ -8,7 +8,7 @@ import {
   createLeaveMovement,
 } from '../api';
 import type { LeaveBalance, LeaveMovement } from '../types';
-import { Field } from './ui/Field';
+import { Field, Select } from './ui/Field';
 import { formatDate } from '../format';
 
 
@@ -46,8 +46,14 @@ export default function LeaveLedgerModal({
     ADJUSTMENT: 'people.balanceHistory.kindAdjustment',
     } as const;
 
-  type KindKey = (typeof KIND_LABEL)[keyof typeof KIND_LABEL];
-
+  function kindLabel(kind: string, t: (k: any) => string): string {
+    switch (kind) {
+      case 'ACCRUAL':    return t('people.balanceHistory.kindAccrual');
+      case 'CARRY_OVER': return t('people.balanceHistory.kindCarryOver');
+      case 'ADJUSTMENT': return t('people.balanceHistory.kindAdjustment');
+      default:           return kind;
+    }
+  }
 
   const load = async () => {
     setLoading(true);
@@ -58,7 +64,7 @@ export default function LeaveLedgerModal({
       const rows = await listLeaveMovements(employeeId, { year });
       setMovements(rows);
     } catch (e: any) {
-      setError(e?.message || 'Error');
+      setError(e?.message || t('people.error.generic'));
     } finally {
       setLoading(false);
     }
@@ -84,7 +90,7 @@ export default function LeaveLedgerModal({
         setForm((f) => ({ ...f, reason: '' }));
         await load();
     } catch (e: any) {
-        setError(e?.message || 'Error');
+        setError(e?.message || t('people.error.generic'));
     } finally {
         setSaving(false);
     }
@@ -113,16 +119,15 @@ export default function LeaveLedgerModal({
       size="xl"
     >
       <div className="mb-4 flex items-center gap-3">
-        <label className="text-sm text-on-surface-variant">
-          {t('people.balanceHistory.year')}
-        </label>
-        <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-          {yearOptions.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
+        <Field label={t('people.balanceHistory.year')} className="mb-4 max-w-[10rem]">
+        {({ id }) => (
+          <Select id={id} value={year} onChange={(e) => setYear(Number(e.target.value))}>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </Select>
+        )}
+        </Field>
       </div>
 
       {error && (
@@ -162,7 +167,7 @@ export default function LeaveLedgerModal({
                 {movements.map((m) => (
                   <tr key={m.id} className="border-t border-outline-variant">
                     <td className="p-2">{formatDate(m.effectiveDate)}</td>
-                    <td className="p-2">{KIND_LABEL[m.kind as keyof typeof KIND_LABEL] ? t(KIND_LABEL[m.kind as keyof typeof KIND_LABEL]) : m.kind}</td>
+                    <td className="p-2">{kindLabel(m.kind, t)}</td>
                     <td className={`p-2 text-right ${m.days < 0 ? 'text-error' : 'text-primary'}`}>
                       {m.days}
                     </td>
@@ -188,16 +193,15 @@ export default function LeaveLedgerModal({
 
           <Field label={t('people.balanceHistory.year')}>
             {({ id }) => (
-                <select
+                <Select
                 id={id}
                 value={form.year}
                 onChange={(e) => setForm({ ...form, year: Number(e.target.value) })}
-                className="w-full rounded-lg border border-outline-variant bg-surface-container px-2 py-1 text-on-surface"
                 >
                 {yearOptions.map((y) => (
                     <option key={y} value={y}>{y}</option>
                 ))}
-                </select>
+                </Select>
             )}
             </Field>
 
