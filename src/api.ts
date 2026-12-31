@@ -17,6 +17,7 @@ import type {
   LeaveBalancesResponse,
   LeaveMovement,
   LeaveMovementCreate,
+  LeaveRequestInput,
 } from './types';
 
 // balance for a specific employee (admin screen)
@@ -483,11 +484,21 @@ export const clients = {
 
 export const leaveRequests = {
   list: () => request<LeaveRequest[]>('/api/leave-requests'),
-  create: (body: unknown) =>
+  create: (body: LeaveRequestInput) =>
     request<LeaveRequest>('/api/leave-requests', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+    preview: (params: { start: string; end: string; startHalf?: boolean; endHalf?: boolean }) => {
+    const q = new URLSearchParams({
+      start: params.start,
+      end: params.end,
+      startHalf: String(Boolean(params.startHalf)),
+      endHalf: String(Boolean(params.endHalf)),
+    });
+    return request<{ days: number }>(`/api/leaves/preview?${q}`);
+  },
   approve: (id: string) =>
     request<LeaveRequest>(`/api/leave-requests/${id}/approve`, { method: 'POST' }),
   reject: (id: string, reason?: string) =>
